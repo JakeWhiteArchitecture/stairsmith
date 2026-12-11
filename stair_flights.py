@@ -201,7 +201,8 @@ def _preview_single_winder(p):
         render_outer = p["left_condition"] == "balustrade"
 
     actual_winders = winders if turn1_enabled else 0
-    straight_treads = num_treads - actual_winders
+    # Flight counts are real treads: a flat landing takes one tread level itself.
+    straight_treads = num_treads - actual_winders - (1 if actual_winders == 0 else 0)
     # Use custom flight distribution if provided and valid
     f1_ov, f2_ov = p.get("flight1_steps", -1), p.get("flight2_steps", -1)
     if f1_ov >= 0 and f2_ov >= 0 and f1_ov + f2_ov == straight_treads:
@@ -306,7 +307,6 @@ def _preview_single_winder(p):
     # When winders are off, the landing consumes 1 rise — shift flight 2 up
     if actual_winders == 0:
         flight2_start_riser += 1
-        flight2_treads = max(0, flight2_treads - 1)
     winder_offset = (wx + wy - hp) if actual_winders > 0 else 0.0
     flight2_shift = winder_offset + nosing + riser_t / 2
     for i in range(flight2_treads):
@@ -1252,7 +1252,10 @@ def _preview_double_winder(p):
     actual_winders1 = winders1 if turn1_enabled else 0
     actual_winders2 = winders2 if turn2_enabled else 0
     total_winders = actual_winders1 + actual_winders2
-    straight_treads = num_treads - total_winders
+    # Flight counts are real treads: each flat landing (or the one half-landing)
+    # takes one tread level itself.
+    landings = 1 if half_landing else (actual_winders1 == 0) + (actual_winders2 == 0)
+    straight_treads = num_treads - total_winders - landings
     # Use custom flight distribution if provided and valid
     f1_ov = p.get("flight1_steps", -1)
     f2_ov = p.get("flight2_steps", -1)
@@ -1267,12 +1270,11 @@ def _preview_double_winder(p):
         flight3_treads = straight_treads - flight1_treads - flight2_treads
 
     if half_landing:
-        # Flight 2 disappears into the half-landing; the landing takes one
-        # tread level and the rest split between flights 1 and 3 (respecting
-        # the F1/F3 overrides when they sum right). Flight 2 is already 0, so
-        # the landing's level can't come off it as it does for flat corners.
+        # Flight 2 disappears into the half-landing (its one tread level is
+        # already out of straight_treads); the rest split between flights 1
+        # and 3, respecting the F1/F3 overrides when they sum right.
         flight2_treads = 0
-        hl_treads = straight_treads - 1
+        hl_treads = straight_treads
         if f1_ov >= 0 and f3_ov >= 0 and f1_ov + f3_ov == hl_treads:
             flight1_treads = f1_ov
             flight3_treads = f3_ov
@@ -1383,7 +1385,6 @@ def _preview_double_winder(p):
     # When turn 1 winders are off, the landing consumes 1 rise — shift flight 2 up
     if actual_winders1 == 0:
         riser_idx += 1
-        flight2_treads = max(0, flight2_treads - 1)
     flight2_riser_start = riser_idx
 
     # Flight 2 Y center position — matches landing center when flat landing is used
@@ -1476,10 +1477,6 @@ def _preview_double_winder(p):
     # When turn 2 winders are off, the landing consumes 1 rise — shift flight 3 up
     if actual_winders2 == 0:
         riser_idx += 1
-        # In half-landing mode the shared landing already accounted for its
-        # single rise; flight 3 keeps its full tread count.
-        if not half_landing:
-            flight3_treads = max(0, flight3_treads - 1)
     flight3_riser_start = riser_idx
 
     if turn1_dir == "left" and turn2_dir == "left":
