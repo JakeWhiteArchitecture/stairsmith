@@ -1082,8 +1082,23 @@
             flex-direction: column;
             gap: 14px;
             margin: auto 0;
+            position: relative;
+            isolation: isolate;     /* keeps the watermark above the card's own background */
         }
-        .wizard-logo { display: block; width: 150px; height: auto; margin: 0 auto; }
+        /* Large, faint logo ghosted behind the wizard's content. */
+        .wizard-logo {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 82%;
+            height: 82%;
+            object-fit: contain;
+            transform: translate(-50%, -50%);
+            opacity: 0.07;
+            pointer-events: none;
+            user-select: none;
+            z-index: -1;
+        }
         .wizard-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
         .wizard-dots { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
         .wizard-dot {
@@ -1196,7 +1211,6 @@
             border-radius: 0 0 14px 14px;
         }
         @media (max-height: 960px) {
-            .wizard-logo { width: 110px; }
             .wizard-diagram svg { max-height: 38vh; }
         }
         .wizard-btn-back, .wizard-btn-next {
@@ -1218,7 +1232,6 @@
             #wizard-overlay { padding: 12px 0; }
             .wizard-card { padding: 16px; gap: 12px; }
             .wizard-nav { margin: 0 -16px -16px; padding: 10px 16px 16px; }
-            .wizard-logo { width: 120px; }
             .wizard-toggle-row { flex-wrap: wrap; }
             .wizard-toggle-btn { flex: 1 1 45%; border-top: 1px solid #0f3460; margin-top: -1px; }
             .wizard-diagram svg { max-height: 36vh; }
@@ -1752,7 +1765,7 @@
     <!-- Setup Wizard -->
     <div id="wizard-overlay">
         <div class="wizard-card" role="dialog" aria-modal="true" aria-labelledby="wizard-title">
-            <img src="StairSmith-Logo.png" alt="StairSmith" class="wizard-logo">
+            <img src="StairSmith-Logo.png" alt="" aria-hidden="true" class="wizard-logo">
             <div class="wizard-header">
                 <div class="wizard-dots" id="wizard-dots"></div>
                 <button class="wizard-close" onclick="closeWizard(true)" aria-label="Close">&#10005;</button>
@@ -2428,13 +2441,12 @@ _json.dumps(_crv(_json.loads(_wz_params)))
         function getStraightTreads() {
             const type = document.getElementById('staircase_type').value;
             const numTreads = parseInt(document.getElementById('num_risers').value) - 1;
+            // Each corner takes 3 winder levels or 1 flat-landing level.
+            const corner = id => isTurnWinder(id) ? 3 : 1;
             if (type === 'single_winder') {
-                const t1 = isTurnWinder('turn1-toggle') ? 3 : 0;
-                return Math.max(0, numTreads - t1);
+                return Math.max(0, numTreads - corner('turn1-toggle'));
             } else if (type === 'double_winder') {
-                const t1 = isTurnWinder('turn1-toggle') ? 3 : 0;
-                const t2 = isTurnWinder('turn2-toggle') ? 3 : 0;
-                return Math.max(0, numTreads - t1 - t2);
+                return Math.max(0, numTreads - corner('turn1-toggle') - corner('turn2-toggle'));
             } else if (type === 'half_landing') {
                 return Math.max(0, numTreads - 1);   // the landing takes one tread level
             }
@@ -2492,41 +2504,27 @@ _json.dumps(_crv(_json.loads(_wz_params)))
             }
         }
 
+        // Fewest real treads each flight may have (a landing is not a tread).
+        function flightMinimums(type) {
+            if (type === 'y_shaped') return { f1: 1, f2: 1, f3: 0 };
+            if (type === 'double_winder') {
+                // U-shape: the middle flight keeps at least one tread so the two
+                // corner newels don't clash, and the top flight keeps one when it
+                // leaves a flat landing.
+                return { f1: 0, f2: 1, f3: isTurnWinder('turn2-toggle') ? 0 : 1 };
+            }
+            if (type === 'half_landing') {
+                // Each flight keeps at least 2 treads so the landing stays roughly central.
+                return { f1: 2, f2: 2, f3: 0 };
+            }
+            // L-shape: either flight may be empty (e.g. winders or a landing straight to the floor).
+            return { f1: 0, f2: 0, f3: 0 };
+        }
+
         function transferStep(fromFlight, toFlight) {
             const type = document.getElementById('staircase_type').value;
 
-            // Calculate dynamic minimums based on flat landing mode
-            // isTurnWinder returns true for winder treads, false for flat landing
-            // Flight 1 (bottom) can always be 0, but flight 2 and 3 need minimum 1 when adjacent to flat landing
-            let minF1 = 0;
-            let minF2 = 0;
-            let minF3 = 0;
-
-            if (type === 'y_shaped') {
-                minF1 = 1;
-                minF2 = 1;
-            } else if (type === 'single_winder') {
-                if (!isTurnWinder('turn1-toggle')) {
-                    minF2 = 2;  // A flat landing needs at least 2 treads in the adjacent flight
-                }
-            } else if (type === 'double_winder') {
-                // U-shape: the middle flight must always be at least 1 step,
-                // otherwise the two turn newel posts clash.
-                minF2 = 1;
-                // A flat landing needs at least 2 treads in each adjacent flight.
-                if (!isTurnWinder('turn1-toggle')) {
-                    minF2 = 2;
-                }
-                if (!isTurnWinder('turn2-toggle')) {
-                    minF2 = 2;
-                    minF3 = 2;
-                }
-            } else if (type === 'half_landing') {
-                minF1 = 2;
-                minF2 = 2;
-            }
-
-            const mins = { f1: minF1, f2: minF2, f3: minF3 };
+            const mins = flightMinimums(type);
             const fromKey = 'f' + fromFlight;
             const toKey = 'f' + toFlight;
             if (flightDist[fromKey] > mins[fromKey]) {
@@ -2555,47 +2553,15 @@ _json.dumps(_crv(_json.loads(_wz_params)))
             document.getElementById('dist-f2').textContent = flightDist.f2;
             document.getElementById('dist-f3').textContent = flightDist.f3;
 
-            // Calculate dynamic minimums based on flat landing mode
-            // isTurnWinder returns true for winder treads, false for flat landing
-            // Flight 1 (bottom) can always be 0, but flight 2 and 3 need minimum 1 when adjacent to flat landing
-            let minF1 = 0;
-            let minF2 = 0;
-            let minF3 = 0;
-
-            if (type === 'y_shaped') {
-                minF1 = 1;
-                minF2 = 1;
-            } else if (type === 'single_winder') {
-                // A flat landing needs at least 2 treads in the adjacent flight
-                if (!isTurnWinder('turn1-toggle')) {
-                    minF2 = 2;
-                }
-            } else if (type === 'double_winder') {
-                // U-shape: the middle flight must always be at least 1 step,
-                // otherwise the two turn newel posts clash.
-                minF2 = 1;
-                // A flat landing needs at least 2 treads in each adjacent flight.
-                if (!isTurnWinder('turn1-toggle')) {
-                    minF2 = 2;
-                }
-                if (!isTurnWinder('turn2-toggle')) {
-                    minF2 = 2;
-                    minF3 = 2;
-                }
-            } else if (type === 'half_landing') {
-                // Two flights (lower + upper); each keeps at least 2 treads so
-                // neither collapses and the landing stays roughly central.
-                minF1 = 2;
-                minF2 = 2;
-            }
+            const mins = flightMinimums(type);
 
             // F1 ↔ F2 buttons
-            document.getElementById('btn-f1-to-f2').disabled = (flightDist.f1 <= minF1);
-            document.getElementById('btn-f2-to-f1').disabled = (flightDist.f2 <= minF2);
+            document.getElementById('btn-f1-to-f2').disabled = (flightDist.f1 <= mins.f1);
+            document.getElementById('btn-f2-to-f1').disabled = (flightDist.f2 <= mins.f2);
             if (type === 'double_winder') {
                 // F2 ↔ F3 buttons
-                document.getElementById('btn-f2-to-f3').disabled = (flightDist.f2 <= minF2);
-                document.getElementById('btn-f3-to-f2').disabled = (flightDist.f3 <= minF3);
+                document.getElementById('btn-f2-to-f3').disabled = (flightDist.f2 <= mins.f2);
+                document.getElementById('btn-f3-to-f2').disabled = (flightDist.f3 <= mins.f3);
             }
         }
 
@@ -2736,9 +2702,8 @@ _json.dumps(_crv(_json.loads(_wz_params)))
 
             if (wasWinder !== isWinder) {
                 const type = document.getElementById('staircase_type').value;
-                // +3 when switching TO flat (winders become straight treads)
-                // -3 when switching TO winder (straight treads become winders)
-                const delta = isWinder ? -3 : 3;
+                // 3 winder levels become 1 landing + 2 treads, and back
+                const delta = isWinder ? -2 : 2;
 
                 if (type === 'double_winder') {
                     if (groupId === 'turn1-toggle') {
