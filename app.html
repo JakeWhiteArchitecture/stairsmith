@@ -1563,13 +1563,6 @@
         <!-- Global Parameters -->
         <div class="section">
             <h2>Dimensions</h2>
-            <div class="units-row">
-                <span class="units-label">Units</span>
-                <div class="turn-toggle units-toggle" id="units-toggle" role="group" aria-label="Units">
-                    <button type="button" class="turn-btn active" data-value="mm" aria-pressed="true" onclick="setUnits('mm')">mm</button>
-                    <button type="button" class="turn-btn" data-value="imperial" aria-pressed="false" onclick="setUnits('imperial')">ft-in</button>
-                </div>
-            </div>
             <div class="field-row">
                 <div class="field">
                     <label>Floor to Floor Height <span class="unit">mm</span></label>
@@ -1708,6 +1701,13 @@
       </div>
         <!-- Actions (pinned to bottom) -->
         <div class="panel-actions">
+            <div class="units-row">
+                <span class="units-label">Units</span>
+                <div class="turn-toggle units-toggle" id="units-toggle" role="group" aria-label="Units">
+                    <button type="button" class="turn-btn active" data-value="mm" aria-pressed="true" onclick="setUnits('mm')">mm</button>
+                    <button type="button" class="turn-btn" data-value="imperial" aria-pressed="false" onclick="setUnits('imperial')">ft-in</button>
+                </div>
+            </div>
             <button class="btn btn-secondary" onclick="openWizard();" style="margin-bottom:8px;">Stair wizard</button>
             <button class="btn btn-primary" onclick="downloadIFC();">Download IFC File</button>
             <button class="btn btn-secondary" id="dxf-btn" onclick="downloadDXF();" style="margin-top:8px;">Download DXF Plan</button>
@@ -2069,6 +2069,7 @@
             ['shaders/SSAOShader.js', 'sha384-QJHOkdPsx51pQSATTCNMomyvcOrMD34+38JFwM0qCSHO9AORZ75psXd+BqTj/uhg'],
             ['postprocessing/SSAOPass.js', 'sha384-FOfA/KeY2vXqB0oljp5J+SZ+W3EoTNj5gACDurc3L8eAONa77OY1YvI0YCg2eoeM'],
         ];
+        const _AO_STRENGTH = 1.8;   // 1 = three.js default; higher darkens corners more
         const _ao = { wanted: true, pass: null, loading: false, failed: false,
                       lastSig: '', lastChange: 0, shaded: false, version: 0,
                       live: true, reduced: false, samples: [], moving: false, lastFrame: 0 };
@@ -2120,10 +2121,17 @@
                 pass.ssaoMaterial.fragmentShader = pass.ssaoMaterial.fragmentShader.replace(
                     'float depth = getDepth( vUv );',
                     'float depth = getDepth( vUv ); if ( depth >= 1.0 ) { gl_FragColor = vec4( 1.0 ); return; }');
+                // Stronger than three.js's default, closer to Revit's shading:
+                // contrast on the AO term, then strength set per frame (_AO_STRENGTH).
+                pass.ssaoMaterial.fragmentShader = pass.ssaoMaterial.fragmentShader
+                    .replace('uniform float maxDistance;', 'uniform float maxDistance;\nuniform float aoStrength;')
+                    .replace('gl_FragColor = vec4( vec3( 1.0 - occlusion ), 1.0 );',
+                             'gl_FragColor = vec4( vec3( pow( 1.0 - occlusion, aoStrength ) ), 1.0 );');
+                pass.ssaoMaterial.uniforms.aoStrength = { value: _AO_STRENGTH };
                 pass.ssaoMaterial.needsUpdate = true;
-                pass.kernelRadius = 80;          // mm
+                pass.kernelRadius = 140;         // mm
                 pass.minDistance = 0.02 / 50000; // fractions of the camera's depth range
-                pass.maxDistance = 250 / 50000;
+                pass.maxDistance = 400 / 50000;
                 _ao.pass = pass;
                 markViewDirty();
             } catch (err) {
