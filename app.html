@@ -423,6 +423,8 @@
         .units-label { font-size: 12px; color: #aaa; }
         .units-toggle { flex: 1; margin: 0; }
         .units-toggle .turn-btn { padding: 6px 0; }
+        .unit-proxy.unit-proxy-invalid { border-color: #e94560 !important; box-shadow: 0 0 0 1px #e94560; }
+        .unit-proxy-tip { font-size: 11px; color: #ff8a9e; margin-top: 4px; line-height: 1.35; }
         .turn-btn:hover:not(.active) {
             color: #e94560;
         }
@@ -2774,8 +2776,10 @@ _json.dumps(_crv(_json.loads(_wz_params)))
 
         function _gcd(a, b) { return b ? _gcd(b, a % b) : a; }
 
-        // Feet and inches to the nearest 1/16", e.g. 2700 → 8′ 10 5/16″.
+        // Feet and inches to the nearest 1/16", e.g. 2700 → 8′ 10 5/16″, 304.8 → 1′ 0″.
         function formatFtIn(mm) {
+            mm = Number(mm);
+            if (arguments[0] === '' || !Number.isFinite(mm)) return '';
             const neg = mm < 0;
             let sixteenths = Math.round(Math.abs(mm) / 25.4 * 16);
             const feet = Math.floor(sixteenths / 192);
@@ -2785,7 +2789,8 @@ _json.dumps(_crv(_json.loads(_wz_params)))
             let inches = String(whole);
             if (frac) {
                 const g = _gcd(frac, 16);
-                inches = (whole ? whole + ' ' : '') + (frac / g) + '/' + (16 / g);
+                // "1′ 0 1/16″" rather than the easily misread "1′ 1/16″"
+                inches = (whole || feet ? whole + ' ' : '') + (frac / g) + '/' + (16 / g);
             }
             return (neg ? '-' : '') + (feet ? feet + '\u2032 ' + inches + '\u2033' : inches + '\u2033');
         }
@@ -2796,13 +2801,19 @@ _json.dumps(_crv(_json.loads(_wz_params)))
             return (+mm).toFixed(dp || 0) + ' mm';
         }
 
-        // Reads 8' 10 1/2", 8ft 10in, 8'10.5, 106.5", 106 1/2 (inches), 2700mm, 2.7m. Returns mm or NaN.
+        // Reads 8' 10 1/2", 8'-10 1/2", 8' 10-1/2", 8ft10in, 8 feet 10 inches, 106.5", 106 1/2,
+        // 10'' (two apostrophes), .5", 1.5', 2700mm, 270cm, 2.7m. Returns mm, or NaN if unreadable.
         function parseLength(text) {
-            let s = String(text).trim().toLowerCase().replace(/[\u2032\u2019]/g, "'").replace(/[\u2033\u201d]/g, '"');
-            let m = s.match(/^(-?\d+(?:\.\d+)?)\s*(mm|cm|m)$/);
-            if (m) return parseFloat(m[1]) * { mm: 1, cm: 10, m: 1000 }[m[2]];
-            s = s.replace(/\s*(feet|foot|ft)\b\.?/g, "'").replace(/\s*(inches|inch|in)\b\.?/g, '"');
-            m = s.match(/^(?:(\d+(?:\.\d+)?)\s*')?\s*(?:(\d+(?:\.\d+)?)(?![\d.]|\s*\/))?\s*(?:(\d+)\s*\/\s*(\d+))?\s*"?$/);
+            if (text === null || text === undefined) return NaN;
+            const N = '(\\d+(?:\\.\\d+)?|\\.\\d+)';
+            let s = String(text).trim().toLowerCase()
+                .replace(/[\u2032\u2019\u00b4`]/g, "'").replace(/[\u2033\u201c\u201d]/g, '"').replace(/''/g, '"');
+            let m = s.match(new RegExp('^' + N + '\\s*(mm|cm|m)$'));
+            if (m) return _finiteOrNaN(parseFloat(m[1]) * { mm: 1, cm: 10, m: 1000 }[m[2]]);
+            s = s.replace(/\s*(feet|foot|ft)(?![a-z])\.?/g, "'").replace(/\s*(inches|inch|in)(?![a-z])\.?/g, '"');
+            // architectural hyphens: 5'-6" (feet-inches) and 6-1/2" (inches-fraction)
+            s = s.replace(/'\s*-\s*/, "' ").replace(/(\d)\s*-\s*(\d+\s*\/)/g, '$1 $2');
+            m = s.match(new RegExp('^(?:' + N + "\\s*')?\\s*(?:" + N + '(?![\\d.]|\\s*\\/))?\\s*(?:(\\d+)\\s*\\/\\s*(\\d+))?\\s*"?$'));
             if (!m || (m[1] === undefined && m[2] === undefined && m[3] === undefined)) return NaN;
             const feet = m[1] ? parseFloat(m[1]) : 0;
             let inches = m[2] ? parseFloat(m[2]) : 0;
@@ -2810,8 +2821,10 @@ _json.dumps(_crv(_json.loads(_wz_params)))
                 if (+m[4] === 0) return NaN;
                 inches += parseFloat(m[3]) / parseFloat(m[4]);
             }
-            return (feet * 12 + inches) * 25.4;
+            return _finiteOrNaN((feet * 12 + inches) * 25.4);
         }
+
+        function _finiteOrNaN(v) { return Number.isFinite(v) ? v : NaN; }
 
         function _unitSpan(input) {
             const field = input.closest('.field') || input.parentElement;
@@ -2832,20 +2845,51 @@ _json.dumps(_crv(_json.loads(_wz_params)))
             proxy.addEventListener('focus', () => proxy.select());
             proxy.addEventListener('keydown', e => { if (e.key === 'Enter') proxy.blur(); });
             proxy.addEventListener('change', () => {
-                let mm = parseLength(proxy.value);
-                if (!isNaN(mm)) {
-                    const lo = input.min === '' ? -Infinity : +input.min;
-                    const hi = input.max === '' ? Infinity : +input.max;
-                    mm = Math.round(Math.min(hi, Math.max(lo, mm)) * 10) / 10;
-                    input.value = mm;
-                    input.dispatchEvent(new Event('input'));
-                    input.dispatchEvent(new Event('change'));
+                const current = parseFloat(input.value);
+                const text = proxy.value.trim();
+                // re-entering what is shown must not nudge the value by the 1/16" rounding
+                const mm = parseLength(text);
+                if (text === formatFtIn(current) || (!isNaN(mm) && formatFtIn(mm) === formatFtIn(current))) {
+                    proxy.value = formatFtIn(current);
+                    return;
                 }
+                const lo = input.min === '' ? -Infinity : +input.min;
+                const hi = input.max === '' ? Infinity : +input.max;
+                if (isNaN(mm) || mm < lo - 0.05 || mm > hi + 0.05) {
+                    // refuse rather than guess: 2700 typed in ft-in mode is 2700 inches, not mm
+                    _flagProxy(proxy, isNaN(mm)
+                        ? 'Not a length I can read. Try 8\' 10 1/2" or 2700mm.'
+                        : 'Must be between ' + formatFtIn(lo) + ' and ' + formatFtIn(hi) +
+                          (isFinite(hi) ? ' (' + Math.round(lo) + '–' + Math.round(hi) + ' mm)' : ''));
+                    proxy.value = formatFtIn(current);
+                    return;
+                }
+                input.value = Math.round(Math.min(hi, Math.max(lo, mm)) * 10) / 10;
+                input.dispatchEvent(new Event('input'));
+                input.dispatchEvent(new Event('change'));
                 proxy.value = formatFtIn(parseFloat(input.value));
             });
             input.insertAdjacentElement('afterend', proxy);
             input._unitProxy = proxy;
             return proxy;
+        }
+
+        function _flagProxy(proxy, message) {
+            proxy.classList.add('unit-proxy-invalid');
+            proxy.title = message;
+            proxy.setAttribute('aria-invalid', 'true');
+            const tip = proxy._tip || (proxy._tip = document.createElement('div'));
+            tip.className = 'unit-proxy-tip';
+            tip.setAttribute('role', 'alert');
+            tip.textContent = message;
+            proxy.insertAdjacentElement('afterend', tip);
+            clearTimeout(proxy._flagTimer);
+            proxy._flagTimer = setTimeout(() => {
+                proxy.classList.remove('unit-proxy-invalid');
+                proxy.removeAttribute('aria-invalid');
+                proxy.title = '';
+                tip.remove();
+            }, 3500);
         }
 
         function refreshUnitProxies() {
