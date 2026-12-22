@@ -1977,7 +1977,7 @@
                 camera.aspect = w / h;
                 camera.updateProjectionMatrix();
                 renderer.setSize(w, h);
-                if (_ao.pass) _ao.pass.setSize(w, h);
+                if (_ao.pass) _ao.pass.setSize(_ao.reduced ? Math.round(w / 2) : w, _ao.reduced ? Math.round(h / 2) : h);
                 markViewDirty();
             });
             ['pointerdown', 'pointermove', 'pointerup', 'wheel'].forEach(function (ev) {
@@ -2006,24 +2006,61 @@
                 renderFrame();
                 return;
             }
-            // With AO: plain frames while anything moves, then one shaded frame
-            // once the view has settled, then nothing until it changes again.
+            // With AO: shaded frames while the view moves if this device keeps up
+            // (see _aoPace), otherwise plain ones; one shaded frame once it settles;
+            // then nothing until the view changes again.
             const now = performance.now();
             const sig = _viewSignature();
             if (sig !== _ao.lastSig || _anims.length || controls.autoRotate) {
+                if (_ao.moving) _aoPace(now - _ao.lastFrame);
+                _ao.moving = true;
+                _ao.lastFrame = now;
                 _ao.lastSig = sig;
                 _ao.lastChange = now;
-                _ao.shaded = false;
-                renderFrame();
-            } else if (!_ao.shaded && now - _ao.lastChange > 180) {
-                renderFrame(true);
-                _ao.shaded = true;
+                _ao.shaded = _ao.live;
+                renderFrame(_ao.live);
+            } else {
+                _ao.moving = false;
+                if (!_ao.shaded && now - _ao.lastChange > 180) {
+                    renderFrame(true);
+                    _ao.shaded = true;
+                }
             }
         }
 
+        // Live AO stays on while frames keep up. Judged on the median of 8 moving
+        // frames: under ~35 fps the AO drops to half resolution, under ~18 fps (or
+        // still slow at half) it is drawn only once the view settles. Remembered per
+        // device so a slow phone is not made to stutter again; toggling AO retries.
+        function _aoPace(dt) {
+            if (!_ao.live || dt > 2000) return;    // a switched-away tab, not a slow frame
+            _ao.samples.push(dt);
+            if (_ao.samples.length < 8) return;
+            const median = _ao.samples.slice().sort((a, b) => a - b)[4];
+            _ao.samples = [];
+            if (median <= 28) return;
+            if (!_ao.reduced && median <= 55) {
+                _setAOMode('reduced');
+            } else {
+                _setAOMode('settle');
+            }
+        }
+
+        function _setAOMode(mode) {
+            _ao.live = mode !== 'settle';
+            _ao.reduced = mode !== 'full';
+            _ao.samples = [];
+            if (_ao.pass) {
+                const size = renderer.getSize(new THREE.Vector2());
+                const k = _ao.reduced ? 0.5 : 1;
+                _ao.pass.setSize(Math.round(size.x * k), Math.round(size.y * k));
+            }
+            try { localStorage.setItem('stairsmith_ao_mode', mode); } catch (e) {}
+        }
+
         // ─── AMBIENT OCCLUSION ───
-        // Screen-space AO, drawn only once the view has settled (see animate()),
-        // so orbiting costs the same as without it. The passes load on first use.
+        // Screen-space AO. Drawn live while orbiting where the device keeps up, and
+        // otherwise once the view settles (see animate()). The passes load on first use.
         const _AO_CDN = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/';
         const _AO_SCRIPTS = [
             ['postprocessing/Pass.js', 'sha384-HUR8WVDx2FD1OlSm1nohJJ2a3aIfeClGjv/oVFdTHd3skt+4i7/z0dl/ux4nd2ti'],
@@ -2033,8 +2070,13 @@
             ['postprocessing/SSAOPass.js', 'sha384-FOfA/KeY2vXqB0oljp5J+SZ+W3EoTNj5gACDurc3L8eAONa77OY1YvI0YCg2eoeM'],
         ];
         const _ao = { wanted: true, pass: null, loading: false, failed: false,
-                      lastSig: '', lastChange: 0, shaded: false, version: 0 };
-        try { _ao.wanted = localStorage.getItem('stairsmith_ao') !== 'off'; } catch (e) {}
+                      lastSig: '', lastChange: 0, shaded: false, version: 0,
+                      live: true, reduced: false, samples: [], moving: false, lastFrame: 0 };
+        try {
+            _ao.wanted = localStorage.getItem('stairsmith_ao') !== 'off';
+            const mode = localStorage.getItem('stairsmith_ao_mode');
+            if (mode === 'reduced' || mode === 'settle') { _ao.reduced = true; _ao.live = mode === 'reduced'; }
+        } catch (e) {}
 
         function markViewDirty() { _ao.version++; }
 
@@ -2070,7 +2112,8 @@
                 for (const [path, sri] of _AO_SCRIPTS) await _loadScript(_AO_CDN + path, sri);
                 const size = renderer.getSize(new THREE.Vector2());
                 // AO is blurred anyway, so it runs at CSS-pixel size even on HiDPI screens.
-                const pass = new THREE.SSAOPass(scene, camera, size.x, size.y);
+                const k = _ao.reduced ? 0.5 : 1;
+                const pass = new THREE.SSAOPass(scene, camera, Math.round(size.x * k), Math.round(size.y * k));
                 // 16-bit depth is far too coarse with a 1 mm near plane (≈140 mm steps at 3 m).
                 pass.normalRenderTarget.depthTexture.type = THREE.UnsignedIntType;
                 // Empty background (depth at the far plane) gets no shading.
@@ -2122,6 +2165,7 @@
         function toggleAO() {
             _ao.wanted = !_ao.wanted;
             try { localStorage.setItem('stairsmith_ao', _ao.wanted ? 'on' : 'off'); } catch (e) {}
+            if (_ao.wanted) _setAOMode('full');    // turning it back on gives live AO a fresh try
             _ao.lastSig = '';
             markViewDirty();
             _updateAOButton();
