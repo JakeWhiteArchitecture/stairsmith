@@ -1,0 +1,24 @@
+# StairSmith — security headers for static hosting (Apache / LiteSpeed).
+# Upload this alongside index.html / app.html in the deployed directory.
+# These headers only take effect when served by the web server; they cannot
+# be set from a <meta> tag (frame-ancestors and X-Frame-Options in particular).
+
+<IfModule mod_headers.c>
+    # Content-Security-Policy.
+    #   script-src: the CDNs StairSmith loads from. 'unsafe-inline' is required
+    #     for the page's inline scripts and onclick handlers; 'unsafe-eval' /
+    #     'wasm-unsafe-eval' are required for Pyodide's WebAssembly runtime.
+    #   connect-src: hosts fetched at runtime — Pyodide packages (jsdelivr),
+    #     PyPI wheels via micropip, and the IfcOpenShell wasm wheel.
+    #   frame-ancestors 'none': blocks clickjacking (page cannot be framed).
+    Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://cdn.jsdelivr.net https://files.pythonhosted.org https://pypi.org https://ifcopenshell.github.io; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+
+    # Belt-and-braces clickjacking header for older browsers.
+    Header always set X-Frame-Options "DENY"
+
+    # Don't let browsers MIME-sniff a response into a different type.
+    Header always set X-Content-Type-Options "nosniff"
+
+    # Send only the origin as the referrer to other sites.
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>

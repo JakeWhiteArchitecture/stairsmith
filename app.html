@@ -1798,10 +1798,11 @@
     </div>
 
     <!-- Pyodide -->
-    <!-- Pyodide loader. SRI is intentionally omitted: this loader fetches the
-         WASM runtime and package wheels at runtime (which SRI here would not
-         cover), and the pinned version tag is the integrity anchor. -->
-    <script src="https://cdn.jsdelivr.net/pyodide/v0.27.4/full/pyodide.js" crossorigin="anonymous"></script>
+    <!-- SRI pins the loader itself. The WASM runtime and wheels it then fetches
+         at runtime are not covered by this hash (SRI can't reach them); the
+         pinned version in the URL is their anchor. Hash is of the 0.27.4 full-dist
+         pyodide.js (identical to the GitHub release and npm artifacts). -->
+    <script src="https://cdn.jsdelivr.net/pyodide/v0.27.4/full/pyodide.js" integrity="sha384-tSKqtqt5i9t+BKiXGOGifQBi2UQGv0DKKTl7grFv4cS4c8bc/Zc+PI+1O2Bj+xtC" crossorigin="anonymous"></script>
     <!-- Three.js -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" integrity="sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js" integrity="sha384-wagZhIFgY4hD+7awjQjR4e2E294y6J2HSnd8eTNc15ZubTeQeVRZwhQJ+W6hnBsf" crossorigin="anonymous"></script>
