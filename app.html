@@ -360,6 +360,8 @@
             transition: background 0.15s, color 0.15s;
         }
         .spin-btn svg { width: 20px; height: 20px; display: block; }
+        .ao-btn { left: 60px; font: 700 12px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; letter-spacing: 0.02em; }
+        .ao-btn:disabled { opacity: 0.4; cursor: default; }
         .spin-btn:hover { color: #fff; }
         .spin-btn.active {
             background: #e94560;
@@ -417,6 +419,10 @@
             background: #e94560;
             color: #fff;
         }
+        .units-row { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+        .units-label { font-size: 12px; color: #aaa; }
+        .units-toggle { flex: 1; margin: 0; }
+        .units-toggle .turn-btn { padding: 6px 0; }
         .turn-btn:hover:not(.active) {
             color: #e94560;
         }
@@ -1555,6 +1561,13 @@
         <!-- Global Parameters -->
         <div class="section">
             <h2>Dimensions</h2>
+            <div class="units-row">
+                <span class="units-label">Units</span>
+                <div class="turn-toggle units-toggle" id="units-toggle" role="group" aria-label="Units">
+                    <button type="button" class="turn-btn active" data-value="mm" aria-pressed="true" onclick="setUnits('mm')">mm</button>
+                    <button type="button" class="turn-btn" data-value="imperial" aria-pressed="false" onclick="setUnits('imperial')">ft-in</button>
+                </div>
+            </div>
             <div class="field-row">
                 <div class="field">
                     <label>Floor to Floor Height <span class="unit">mm</span></label>
@@ -1706,6 +1719,7 @@
 
     <div class="viewport" id="viewport">
         <button class="spin-btn" id="spin-btn" onclick="toggleSpin()" title="Auto-rotate view" aria-pressed="false" aria-label="Auto-rotate view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg></button>
+        <button class="spin-btn ao-btn" id="ao-btn" onclick="toggleAO()" title="Ambient occlusion shading" aria-pressed="false" aria-label="Ambient occlusion shading">AO</button>
         <div class="viewport-info"><span class="desktop-hint">Orbit: drag | Zoom: scroll | Pan: right-drag | M: measure</span><span class="touch-hint">Rotate: drag | Zoom: pinch | Pan: two-finger drag</span></div>
         <div class="measure-overlay" id="measure-overlay">
             <div class="measure-title">Measure</div>
@@ -1908,6 +1922,7 @@
 
         // ─── THREE.JS SETUP ───
         let scene, camera, renderer, controls;
+        let overlayScene;   // drawn last, never shaded: dimensions and measure markers
         let staircaseGroup = null;
         let updateTimeout = null;
 
@@ -1918,6 +1933,7 @@
 
             scene = new THREE.Scene();
             scene.background = new THREE.Color(0x0a0a1a);
+            overlayScene = new THREE.Scene();
 
             camera = new THREE.PerspectiveCamera(45, w / h, 1, 50000);
             camera.position.set(2000, 2000, 2000);
@@ -1959,8 +1975,14 @@
                 camera.aspect = w / h;
                 camera.updateProjectionMatrix();
                 renderer.setSize(w, h);
+                if (_ao.pass) _ao.pass.setSize(w, h);
+                markViewDirty();
+            });
+            ['pointerdown', 'pointermove', 'pointerup', 'wheel'].forEach(function (ev) {
+                renderer.domElement.addEventListener(ev, markViewDirty, { passive: true });
             });
 
+            _updateAOButton();
             animate();
         }
 
@@ -1978,7 +2000,140 @@
                     }
                 });
             }
+            if (!aoActive()) {
+                renderFrame();
+                return;
+            }
+            // With AO: plain frames while anything moves, then one shaded frame
+            // once the view has settled, then nothing until it changes again.
+            const now = performance.now();
+            const sig = _viewSignature();
+            if (sig !== _ao.lastSig || _anims.length || controls.autoRotate) {
+                _ao.lastSig = sig;
+                _ao.lastChange = now;
+                _ao.shaded = false;
+                renderFrame();
+            } else if (!_ao.shaded && now - _ao.lastChange > 180) {
+                renderFrame(true);
+                _ao.shaded = true;
+            }
+        }
+
+        // ─── AMBIENT OCCLUSION ───
+        // Screen-space AO, drawn only once the view has settled (see animate()),
+        // so orbiting costs the same as without it. The passes load on first use.
+        const _AO_CDN = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/';
+        const _AO_SCRIPTS = [
+            ['postprocessing/Pass.js', 'sha384-HUR8WVDx2FD1OlSm1nohJJ2a3aIfeClGjv/oVFdTHd3skt+4i7/z0dl/ux4nd2ti'],
+            ['shaders/CopyShader.js', 'sha384-nhO9toQuMo5osCuA0l+YFpSqscZWxDu251Bnho2gD3kSPv1neEwHg0LyEmrA+mPj'],
+            ['math/SimplexNoise.js', 'sha384-o5gViontwLwU3Z8McqwM/rtuxIptKAXp3BJdeyXdEukqzlSLHsAUP27WxNrvg5zM'],
+            ['shaders/SSAOShader.js', 'sha384-QJHOkdPsx51pQSATTCNMomyvcOrMD34+38JFwM0qCSHO9AORZ75psXd+BqTj/uhg'],
+            ['postprocessing/SSAOPass.js', 'sha384-FOfA/KeY2vXqB0oljp5J+SZ+W3EoTNj5gACDurc3L8eAONa77OY1YvI0YCg2eoeM'],
+        ];
+        const _ao = { wanted: true, pass: null, loading: false, failed: false,
+                      lastSig: '', lastChange: 0, shaded: false, version: 0 };
+        try { _ao.wanted = localStorage.getItem('stairsmith_ao') !== 'off'; } catch (e) {}
+
+        function markViewDirty() { _ao.version++; }
+
+        function _viewSignature() {
+            const e = camera.matrixWorld.elements;
+            let sig = _ao.version + ':';
+            for (let i = 0; i < 16; i++) sig += e[i].toFixed(3) + ',';
+            return sig;
+        }
+
+        function aoActive() {
+            if (!_ao.wanted || _ao.failed) return false;
+            if (_ao.pass) return true;
+            if (!_ao.loading) _loadAO();
+            return false;
+        }
+
+        function _loadScript(url, integrity) {
+            return new Promise(function (resolve, reject) {
+                const el = document.createElement('script');
+                el.src = url;
+                el.integrity = integrity;
+                el.crossOrigin = 'anonymous';
+                el.onload = resolve;
+                el.onerror = function () { reject(new Error('failed to load ' + url)); };
+                document.head.appendChild(el);
+            });
+        }
+
+        async function _loadAO() {
+            _ao.loading = true;
+            try {
+                for (const [path, sri] of _AO_SCRIPTS) await _loadScript(_AO_CDN + path, sri);
+                const size = renderer.getSize(new THREE.Vector2());
+                // AO is blurred anyway, so it runs at CSS-pixel size even on HiDPI screens.
+                const pass = new THREE.SSAOPass(scene, camera, size.x, size.y);
+                // 16-bit depth is far too coarse with a 1 mm near plane (≈140 mm steps at 3 m).
+                pass.normalRenderTarget.depthTexture.type = THREE.UnsignedIntType;
+                // Empty background (depth at the far plane) gets no shading.
+                pass.ssaoMaterial.fragmentShader = pass.ssaoMaterial.fragmentShader.replace(
+                    'float depth = getDepth( vUv );',
+                    'float depth = getDepth( vUv ); if ( depth >= 1.0 ) { gl_FragColor = vec4( 1.0 ); return; }');
+                pass.ssaoMaterial.needsUpdate = true;
+                pass.kernelRadius = 80;          // mm
+                pass.minDistance = 0.02 / 50000; // fractions of the camera's depth range
+                pass.maxDistance = 250 / 50000;
+                _ao.pass = pass;
+                markViewDirty();
+            } catch (err) {
+                console.warn('Ambient occlusion unavailable:', err);
+                _ao.failed = true;
+            }
+            _ao.loading = false;
+            _updateAOButton();
+        }
+
+        // shaded=true draws the AO frame: the full-resolution scene, then the AO
+        // term multiplied over it. Overlays (dimensions, measuring) go on top unshaded.
+        function renderFrame(shaded) {
             renderer.render(scene, camera);
+            if (shaded && _ao.pass) {
+                const p = _ao.pass;
+                const u = p.ssaoMaterial.uniforms;
+                u.cameraProjectionMatrix.value.copy(camera.projectionMatrix);
+                u.cameraInverseProjectionMatrix.value.copy(camera.projectionMatrixInverse);
+                u.kernelRadius.value = p.kernelRadius;
+                u.minDistance.value = p.minDistance;
+                u.maxDistance.value = p.maxDistance;
+                p.overrideVisibility();
+                p.renderOverride(renderer, p.normalMaterial, p.normalRenderTarget, 0x7777ff, 1.0);
+                p.restoreVisibility();
+                // clear to white (no shading) so empty background isn't darkened
+                p.renderPass(renderer, p.ssaoMaterial, p.ssaoRenderTarget, 0xffffff, 1.0);
+                p.renderPass(renderer, p.blurMaterial, p.blurRenderTarget, 0xffffff, 1.0);
+                p.copyMaterial.uniforms.tDiffuse.value = p.blurRenderTarget.texture;
+                p.copyMaterial.blending = THREE.CustomBlending;
+                p.renderPass(renderer, p.copyMaterial, null);
+            }
+            const auto = renderer.autoClear;
+            renderer.autoClear = false;
+            renderer.render(overlayScene, camera);
+            renderer.autoClear = auto;
+        }
+
+        function toggleAO() {
+            _ao.wanted = !_ao.wanted;
+            try { localStorage.setItem('stairsmith_ao', _ao.wanted ? 'on' : 'off'); } catch (e) {}
+            _ao.lastSig = '';
+            markViewDirty();
+            _updateAOButton();
+        }
+
+        function _updateAOButton() {
+            const b = document.getElementById('ao-btn');
+            if (!b) return;
+            const on = _ao.wanted && !_ao.failed;
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+            b.disabled = _ao.failed;
+            b.title = _ao.failed ? 'Ambient occlusion is not available on this device'
+                                 : 'Ambient occlusion shading (' + (on ? 'on' : 'off') + ')';
         }
 
         function resetCamera() {
@@ -1999,8 +2154,9 @@
                 // Force a fresh render then grab the WebGL frame directly.
                 // html2canvas cannot read WebGL buffers, so we use the renderer's
                 // own toDataURL which is always reliable.
-                renderer.render(scene, camera);
+                renderFrame(aoActive());
                 _shareImageDataUrl = renderer.domElement.toDataURL('image/png');
+                _ao.lastSig = '';
                 document.getElementById('share-preview').src = _shareImageDataUrl;
 
                 const base = 'Check out this staircase I designed with StairSmith! 🪜 Generate your own at';
@@ -2083,7 +2239,10 @@
             const panel = document.getElementById('panel');
             _sidebarDefaults = {
                 values: Array.from(panel.querySelectorAll('input[id], select[id]')).map(el => [el, el.value]),
-                active: Array.from(panel.querySelectorAll('.turn-btn, #mirror-btn')).map(el => [el, el.classList.contains('active')]),
+                // the units choice is a viewing preference, not part of the stair: leave it alone
+                active: Array.from(panel.querySelectorAll('.turn-btn, #mirror-btn'))
+                    .filter(el => !el.closest('#units-toggle'))
+                    .map(el => [el, el.classList.contains('active')]),
             };
         }
 
@@ -2602,6 +2761,139 @@ _json.dumps(_crv(_json.loads(_wz_params)))
             };
         }
 
+        // ─── UNITS (mm / feet and inches) ───
+        // The model always works in mm. In ft-in mode each length field shows a
+        // text box that reads and writes the hidden mm input, so every existing
+        // handler keeps working unchanged.
+        const LENGTH_INPUTS = ['floor_to_floor', 'stair_width', 'going', 'tread_thickness', 'riser_thickness',
+            'nosing', 'threshold_depth', 'winder_x', 'winder_y', 'newel_size', 'handrail_width',
+            'handrail_height', 'handrail_rise', 'spindle_width', 'baserail_width', 'baserail_height',
+            'landing_oversize'];
+        let _units = 'mm';
+        try { if (localStorage.getItem('stairsmith_units') === 'imperial') _units = 'imperial'; } catch (e) {}
+
+        function _gcd(a, b) { return b ? _gcd(b, a % b) : a; }
+
+        // Feet and inches to the nearest 1/16", e.g. 2700 → 8′ 10 5/16″.
+        function formatFtIn(mm) {
+            const neg = mm < 0;
+            let sixteenths = Math.round(Math.abs(mm) / 25.4 * 16);
+            const feet = Math.floor(sixteenths / 192);
+            sixteenths -= feet * 192;
+            const whole = Math.floor(sixteenths / 16);
+            const frac = sixteenths % 16;
+            let inches = String(whole);
+            if (frac) {
+                const g = _gcd(frac, 16);
+                inches = (whole ? whole + ' ' : '') + (frac / g) + '/' + (16 / g);
+            }
+            return (neg ? '-' : '') + (feet ? feet + '\u2032 ' + inches + '\u2033' : inches + '\u2033');
+        }
+
+        // A length for display in the current units; dp = decimals in mm mode.
+        function fmtLen(mm, dp) {
+            if (_units === 'imperial') return formatFtIn(mm);
+            return (+mm).toFixed(dp || 0) + ' mm';
+        }
+
+        // Reads 8' 10 1/2", 8ft 10in, 8'10.5, 106.5", 106 1/2 (inches), 2700mm, 2.7m. Returns mm or NaN.
+        function parseLength(text) {
+            let s = String(text).trim().toLowerCase().replace(/[\u2032\u2019]/g, "'").replace(/[\u2033\u201d]/g, '"');
+            let m = s.match(/^(-?\d+(?:\.\d+)?)\s*(mm|cm|m)$/);
+            if (m) return parseFloat(m[1]) * { mm: 1, cm: 10, m: 1000 }[m[2]];
+            s = s.replace(/\s*(feet|foot|ft)\b\.?/g, "'").replace(/\s*(inches|inch|in)\b\.?/g, '"');
+            m = s.match(/^(?:(\d+(?:\.\d+)?)\s*')?\s*(?:(\d+(?:\.\d+)?)(?![\d.]|\s*\/))?\s*(?:(\d+)\s*\/\s*(\d+))?\s*"?$/);
+            if (!m || (m[1] === undefined && m[2] === undefined && m[3] === undefined)) return NaN;
+            const feet = m[1] ? parseFloat(m[1]) : 0;
+            let inches = m[2] ? parseFloat(m[2]) : 0;
+            if (m[3] !== undefined) {
+                if (+m[4] === 0) return NaN;
+                inches += parseFloat(m[3]) / parseFloat(m[4]);
+            }
+            return (feet * 12 + inches) * 25.4;
+        }
+
+        function _unitSpan(input) {
+            const field = input.closest('.field') || input.parentElement;
+            return field ? field.querySelector('.unit') : null;
+        }
+
+        function _ensureProxy(input) {
+            if (input._unitProxy) return input._unitProxy;
+            const proxy = document.createElement('input');
+            proxy.type = 'text';
+            proxy.className = 'unit-proxy';
+            proxy.inputMode = 'text';
+            proxy.autocomplete = 'off';
+            proxy.setAttribute('aria-label', (input.closest('.field, .section').querySelector('label') || {}).textContent || input.id);
+            const cs = getComputedStyle(input);
+            ['width', 'padding', 'background', 'border', 'color', 'borderRadius', 'fontSize', 'boxSizing']
+                .forEach(k => { proxy.style[k] = cs[k]; });
+            proxy.addEventListener('focus', () => proxy.select());
+            proxy.addEventListener('keydown', e => { if (e.key === 'Enter') proxy.blur(); });
+            proxy.addEventListener('change', () => {
+                let mm = parseLength(proxy.value);
+                if (!isNaN(mm)) {
+                    const lo = input.min === '' ? -Infinity : +input.min;
+                    const hi = input.max === '' ? Infinity : +input.max;
+                    mm = Math.round(Math.min(hi, Math.max(lo, mm)) * 10) / 10;
+                    input.value = mm;
+                    input.dispatchEvent(new Event('input'));
+                    input.dispatchEvent(new Event('change'));
+                }
+                proxy.value = formatFtIn(parseFloat(input.value));
+            });
+            input.insertAdjacentElement('afterend', proxy);
+            input._unitProxy = proxy;
+            return proxy;
+        }
+
+        function refreshUnitProxies() {
+            if (_units !== 'imperial') return;
+            LENGTH_INPUTS.forEach(id => {
+                const input = document.getElementById(id);
+                const proxy = input && input._unitProxy;
+                if (proxy && document.activeElement !== proxy) proxy.value = formatFtIn(parseFloat(input.value));
+            });
+        }
+
+        function setUnits(units) {
+            _units = units === 'imperial' ? 'imperial' : 'mm';
+            try { localStorage.setItem('stairsmith_units', _units); } catch (e) {}
+            LENGTH_INPUTS.forEach(id => {
+                const input = document.getElementById(id);
+                if (!input) return;
+                const span = _unitSpan(input);
+                if (span) {
+                    if (span.dataset.mmText === undefined) span.dataset.mmText = span.textContent;
+                    span.textContent = _units === 'imperial'
+                        ? span.dataset.mmText.replace(/^mm/, 'ft-in') : span.dataset.mmText;
+                }
+                if (_units === 'imperial') {
+                    _ensureProxy(input).style.display = '';
+                    input.style.display = 'none';
+                } else {
+                    input.style.display = '';
+                    if (input._unitProxy) input._unitProxy.style.display = 'none';
+                }
+            });
+            document.querySelectorAll('#units-toggle .turn-btn').forEach(b => {
+                const on = b.dataset.value === _units;
+                b.classList.toggle('active', on);
+                b.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
+            refreshUnitProxies();
+            updateDerived();
+            if (isHalfLanding()) updateHalfLandingDerived();
+            if (_lastDims) renderDimensions(_lastDims);
+        }
+
+        // 3D dimension labels start with a mm figure ("900 O/A ..."); show it in the current units.
+        function unitLabel(label) {
+            if (_units !== 'imperial') return label;
+            return String(label).replace(/^(\d+(?:\.\d+)?)/, (_, n) => formatFtIn(parseFloat(n)));
+        }
+
         function updateDerived() {
             const ftf = parseFloat(document.getElementById('floor_to_floor').value);
             const risers = parseInt(document.getElementById('num_risers').value);
@@ -2612,10 +2904,11 @@ _json.dumps(_crv(_json.loads(_wz_params)))
             const totalGoing = treads * going;
 
             // Dimension overlay
-            document.getElementById('dim-rise').textContent = rise.toFixed(1) + ' mm';
-            document.getElementById('dim-going').textContent = going + ' mm';
-            document.getElementById('dim-height').textContent = ftf + ' mm';
-            document.getElementById('dim-width').textContent = document.getElementById('stair_width').value + ' mm';
+            document.getElementById('dim-rise').textContent = fmtLen(rise, 1);
+            document.getElementById('dim-going').textContent = fmtLen(going);
+            document.getElementById('dim-height').textContent = fmtLen(ftf);
+            document.getElementById('dim-width').textContent = fmtLen(parseFloat(document.getElementById('stair_width').value));
+            refreshUnitProxies();
             document.getElementById('dim-pitch').textContent = pitch.toFixed(1) + '\u00B0';
 
             // Revalidate flight distribution when risers change
@@ -2677,9 +2970,9 @@ _json.dumps(_crv(_json.loads(_wz_params)))
             const gap = Math.round(ntn - ns);
             const overall = Math.round(ntn + 2 * sw);   // outside-to-outside, approx
             document.getElementById('hl-derived').innerHTML =
-                'Newel to newel (centre to centre): <b>' + Math.round(ntn) + ' mm</b><br>' +
-                'Clear gap between newels: <b>' + gap + ' mm</b><br>' +
-                'Overall width (out-to-out): <b>~' + overall + ' mm</b>';
+                'Newel to newel (centre to centre): <b>' + fmtLen(ntn) + '</b><br>' +
+                'Clear gap between newels: <b>' + fmtLen(gap) + '</b><br>' +
+                'Overall width (out-to-out): <b>~' + fmtLen(overall) + '</b>';
         }
 
         function selectTurn(groupId) {
@@ -2960,6 +3253,7 @@ function meshFingerprint(m) {
         }
 
         function renderGeometry(meshes) {
+            markViewDirty();
             _finishAnims();
             // Mirror sets this: skip the slide path so the old handing
             // ghosts out red in place and the new one fades in, instead
@@ -2973,6 +3267,7 @@ function meshFingerprint(m) {
             if (!staircaseGroup) {
                 staircaseGroup = new THREE.Group();
                 scene.add(staircaseGroup);
+                markViewDirty();
             }
             const seen = new Set();
             meshes.forEach(function (m, idx) {
@@ -3025,10 +3320,14 @@ function meshFingerprint(m) {
 
         let dimensionGroup = null;
 
+        let _lastDims = null;
+        function _measureComp(v) { return _units === 'imperial' ? formatFtIn(v) : v.toFixed(0); }
+
         function renderDimensions(dims) {
+            _lastDims = dims;
             // Remove old dimension objects
             if (dimensionGroup) {
-                scene.remove(dimensionGroup);
+                overlayScene.remove(dimensionGroup);
                 dimensionGroup.traverse(child => {
                     if (child.geometry) child.geometry.dispose();
                     if (child.material) {
@@ -3039,7 +3338,7 @@ function meshFingerprint(m) {
             }
             dimensionGroup = new THREE.Group();
 
-            if (!dims || dims.length === 0) { scene.add(dimensionGroup); return; }
+            if (!dims || dims.length === 0) { overlayScene.add(dimensionGroup); markViewDirty(); return; }
 
             const DIM_OFFSET = 350;  // mm offset from stair edge
             const TICK_LEN = 80;     // tick mark length
@@ -3098,7 +3397,7 @@ function meshFingerprint(m) {
                 // Label sprite at midpoint of dimension line
                 const mid = new THREE.Vector3().addVectors(o1, o2).multiplyScalar(0.5);
                 mid.add(norm.clone().multiplyScalar(80));
-                const sprite = makeLabelSprite(d.label);
+                const sprite = makeLabelSprite(unitLabel(d.label));
                 sprite.position.copy(mid);
                 sprite.userData.isDimLabel = true;
                 sprite.scale.set(600, 75, 1);  // initial; overridden in animate()
@@ -3106,7 +3405,8 @@ function meshFingerprint(m) {
                 dimensionGroup.add(sprite);
             });
 
-            scene.add(dimensionGroup);
+            overlayScene.add(dimensionGroup);
+            markViewDirty();
         }
 
         function makeLabelSprite(text) {
@@ -3386,7 +3686,7 @@ function meshFingerprint(m) {
         function clearMeasurement() {
             measurePoints = [];
             if (measureGroup) {
-                scene.remove(measureGroup);
+                overlayScene.remove(measureGroup);
                 measureGroup.traverse(child => {
                     if (child.geometry) child.geometry.dispose();
                     if (child.material) child.material.dispose();
@@ -3397,7 +3697,7 @@ function meshFingerprint(m) {
 
         function removeSnapMarker() {
             if (snapMarker) {
-                scene.remove(snapMarker);
+                overlayScene.remove(snapMarker);
                 if (snapMarker.geometry) snapMarker.geometry.dispose();
                 if (snapMarker.material) snapMarker.material.dispose();
                 snapMarker = null;
@@ -3410,7 +3710,7 @@ function meshFingerprint(m) {
             const mat = new THREE.MeshBasicMaterial({ color: 0x00ffcc, transparent: true, opacity: 0.9 });
             snapMarker = new THREE.Mesh(geo, mat);
             snapMarker.position.copy(point);
-            scene.add(snapMarker);
+            overlayScene.add(snapMarker);
         }
 
         function getWorldVertices(mesh) {
@@ -3519,7 +3819,7 @@ function meshFingerprint(m) {
         function addMeasureMarker(point, color) {
             if (!measureGroup) {
                 measureGroup = new THREE.Group();
-                scene.add(measureGroup);
+                overlayScene.add(measureGroup);
             }
             const geo = new THREE.SphereGeometry(8, 12, 12);
             const mat = new THREE.MeshBasicMaterial({ color: color });
@@ -3594,9 +3894,9 @@ function meshFingerprint(m) {
                     // Horizontal distance in Three.js XZ plane
                     const horiz = Math.sqrt(dx * dx + dz * dz);
 
-                    document.getElementById('measure-result').textContent = dist.toFixed(0) + ' mm';
+                    document.getElementById('measure-result').textContent = fmtLen(dist);
                     document.getElementById('measure-components').innerHTML =
-                        '\u0394X: ' + dx.toFixed(0) + '  \u0394Y: ' + dz.toFixed(0) + '  \u0394Z: ' + dy.toFixed(0);
+                        '\u0394X: ' + _measureComp(dx) + '  \u0394Y: ' + _measureComp(dz) + '  \u0394Z: ' + _measureComp(dy);
                     document.getElementById('measure-hint').textContent = 'Click to start new measurement';
                 }
             } else {
@@ -3774,6 +4074,7 @@ from stair_preview import generate_preview_geometry
 
         // ─── INIT ───
         _captureSidebarDefaults();
+        if (_units !== 'mm') setUnits(_units);
         initThree();
         onTypeChange();
         updateToggleState();
