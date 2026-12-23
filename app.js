@@ -812,8 +812,8 @@ _gd(_wz_extra, _json.loads(_wz_params))
 from stair_wizard import compute_ref_values as _crv
 _json.dumps(_crv(_json.loads(_wz_params)))
 `));
-                    refs.innerHTML = 'Rise <b>' + r.rise + ' mm</b> &middot; Treads <b>' + r.treads +
-                        '</b> &middot; Pitch <b>' + r.pitch + '&deg;</b><span>For information only.</span>';
+                    refs.innerHTML = 'Rise <b>' + _esc(r.rise) + ' mm</b> &middot; Treads <b>' + _esc(r.treads) +
+                        '</b> &middot; Pitch <b>' + _esc(r.pitch) + '&deg;</b><span>For information only.</span>';
                 }
                 _renderWizardFlightDist();
             } catch (err) {
@@ -1042,6 +1042,13 @@ _json.dumps(_crv(_json.loads(_wz_params)))
             if (_units === 'imperial') return formatFtIn(mm);
             return (+mm).toFixed(dp || 0) + ' mm';
         }
+        // Escape dynamic values before they go into innerHTML. Current callers
+        // pass computed numbers/lengths (no HTML), so this is defence-in-depth.
+        function _esc(s) {
+            return String(s).replace(/[&<>"']/g, function (c) {
+                return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+            });
+        }
 
         // Reads 8' 10 1/2", 8'-10 1/2", 8' 10-1/2", 8ft10in, 8 feet 10 inches, 106.5", 106 1/2,
         // 10'' (two apostrophes), .5", 1.5', 2700mm, 270cm, 2.7m. Returns mm, or NaN if unreadable.
@@ -1256,9 +1263,9 @@ _json.dumps(_crv(_json.loads(_wz_params)))
             const gap = Math.round(ntn - ns);
             const overall = Math.round(ntn + 2 * sw);   // outside-to-outside, approx
             document.getElementById('hl-derived').innerHTML =
-                'Newel to newel (centre to centre): <b>' + fmtLen(ntn) + '</b><br>' +
-                'Clear gap between newels: <b>' + fmtLen(gap) + '</b><br>' +
-                'Overall width (out-to-out): <b>~' + fmtLen(overall) + '</b>';
+                'Newel to newel (centre to centre): <b>' + _esc(fmtLen(ntn)) + '</b><br>' +
+                'Clear gap between newels: <b>' + _esc(fmtLen(gap)) + '</b><br>' +
+                'Overall width (out-to-out): <b>~' + _esc(fmtLen(overall)) + '</b>';
         }
 
         function selectTurn(groupId) {
@@ -2182,7 +2189,7 @@ function meshFingerprint(m) {
 
                     document.getElementById('measure-result').textContent = fmtLen(dist);
                     document.getElementById('measure-components').innerHTML =
-                        '\u0394X: ' + _measureComp(dx) + '  \u0394Y: ' + _measureComp(dz) + '  \u0394Z: ' + _measureComp(dy);
+                        '\u0394X: ' + _esc(_measureComp(dx)) + '  \u0394Y: ' + _esc(_measureComp(dz)) + '  \u0394Z: ' + _esc(_measureComp(dy));
                     document.getElementById('measure-hint').textContent = 'Click to start new measurement';
                 }
             } else {
@@ -2395,8 +2402,6 @@ from stair_preview import generate_preview_geometry
     'shareToX': {ev:'click', fn:function(e){ shareToX(); }},
     'shareToLinkedIn': {ev:'click', fn:function(e){ shareToLinkedIn(); }},
     'shareToFacebook': {ev:'click', fn:function(e){ shareToFacebook(); }},
-    'setUnits_mm': {ev:'click', fn:function(e){ setUnits('mm'); }},
-    'setUnits_imperial': {ev:'click', fn:function(e){ setUnits('imperial'); }},
     'openWizard': {ev:'click', fn:function(e){ openWizard(); }},
     'openShareModal': {ev:'click', fn:function(e){ openShareModal(); }},
     'downloadShareImage': {ev:'click', fn:function(e){ downloadShareImage(); }},
@@ -2414,7 +2419,8 @@ from stair_preview import generate_preview_geometry
     var els = document.querySelectorAll('[data-act]');
     for (var i = 0; i < els.length; i++) {
       (function (el) {
-        var a = ACTIONS[el.getAttribute('data-act')];
+        var key = el.getAttribute('data-act');
+        var a = Object.prototype.hasOwnProperty.call(ACTIONS, key) ? ACTIONS[key] : null;
         if (!a) return;
         el.addEventListener(a.ev, function (e) { a.fn.call(el, e); });
       })(els[i]);
