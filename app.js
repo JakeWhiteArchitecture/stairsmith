@@ -2420,10 +2420,15 @@ from stair_preview import generate_preview_geometry
     var els = document.querySelectorAll('[data-act]');
     for (var i = 0; i < els.length; i++) {
       (function (el) {
-        var key = el.getAttribute('data-act');
-        var a = Object.prototype.hasOwnProperty.call(ACTIONS, key) ? ACTIONS[key] : null;
-        if (!a) return;
-        el.addEventListener(a.ev, function (e) { a.fn.call(el, e); });
+        // An element may list several actions (space-separated), e.g. an
+        // 'input' action plus a 'change' action.
+        var keys = (el.getAttribute('data-act') || '').split(/\s+/);
+        for (var k = 0; k < keys.length; k++) {
+          if (!Object.prototype.hasOwnProperty.call(ACTIONS, keys[k])) continue;
+          (function (a) {
+            el.addEventListener(a.ev, function (e) { a.fn.call(el, e); });
+          })(ACTIONS[keys[k]]);
+        }
       })(els[i]);
     }
   }
