@@ -61,11 +61,13 @@ class _DxfWriter:
     or OBJECTS sections required.  Universally compatible.
     """
 
-    def __init__(self):
+    def __init__(self, scale=1.0, units='mm'):
         self._entities = []
         self._texts = []
         self._layers = {}
         self._linetypes = {}
+        self._scale = scale      # multiplies every emitted coordinate/length
+        self._units = units      # 'mm' or 'imperial' (drives the header)
 
     def add_linetype(self, name, pattern):
         self._linetypes[name] = pattern
@@ -148,8 +150,13 @@ class _DxfWriter:
         a("  2"); a("HEADER")
         a("  9"); a("$ACADVER")
         a("  1"); a("AC1009")
+        # $MEASUREMENT: 0 = imperial (inches), 1 = metric (mm).
+        # $INSUNITS:    1 = inches,            4 = millimetres.
+        _imperial = (self._units == 'imperial')
         a("  9"); a("$MEASUREMENT")
-        a(" 70"); a("     1")
+        a(" 70"); a("     %d" % (0 if _imperial else 1))
+        a("  9"); a("$INSUNITS")
+        a(" 70"); a("     %d" % (1 if _imperial else 4))
         a("  0"); a("ENDSEC")
 
         # TABLES
@@ -176,9 +183,9 @@ class _DxfWriter:
             a("  3"); a("")
             a(" 72"); a("    65")
             a(" 73"); a("     %d" % (len(pattern) - 1))
-            a(" 40"); a("%.4f" % pattern[0])
+            a(" 40"); a("%.4f" % (pattern[0] * self._scale))
             for val in pattern[1:]:
-                a(" 49"); a("%.4f" % val)
+                a(" 49"); a("%.4f" % (val * self._scale))
         a("  0"); a("ENDTAB")
 
         # LAYER table
@@ -204,22 +211,23 @@ class _DxfWriter:
         # ENTITIES
         a("  0"); a("SECTION")
         a("  2"); a("ENTITIES")
+        s = self._scale
         for start, end, layer in self._entities:
             a("  0"); a("LINE")
             a("  8"); a(layer)
-            a(" 10"); a("%.6f" % start[0])
-            a(" 20"); a("%.6f" % start[1])
+            a(" 10"); a("%.6f" % (start[0] * s))
+            a(" 20"); a("%.6f" % (start[1] * s))
             a(" 30"); a("0.0")
-            a(" 11"); a("%.6f" % end[0])
-            a(" 21"); a("%.6f" % end[1])
+            a(" 11"); a("%.6f" % (end[0] * s))
+            a(" 21"); a("%.6f" % (end[1] * s))
             a(" 31"); a("0.0")
         for text, pos, height, tlayer in self._texts:
             a("  0"); a("TEXT")
             a("  8"); a(tlayer)
-            a(" 10"); a("%.6f" % pos[0])
-            a(" 20"); a("%.6f" % pos[1])
+            a(" 10"); a("%.6f" % (pos[0] * s))
+            a(" 20"); a("%.6f" % (pos[1] * s))
             a(" 30"); a("0.0")
-            a(" 40"); a("%.6f" % height)
+            a(" 40"); a("%.6f" % (height * s))
             a("  1"); a(text.replace("\n", " "))
         a("  0"); a("ENDSEC")
 
@@ -1664,16 +1672,20 @@ def _compute_plan_dimensions(meshes, params, plan_min_x, plan_min_y):
 
 # ── Public entry points ─────────────────────────────────────────
 
-def meshes_to_dxf_string(meshes, params):
+def meshes_to_dxf_string(meshes, params, units='mm'):
     """Generate a DXF plan-view string using solid-occlusion.
 
     *meshes* — list of stair preview mesh dicts.
     *params* — the raw parameter dict (kept for API compat; not used here).
+    *units*  — 'mm' (default) or 'imperial'. Geometry is computed in mm;
+               for 'imperial' the output is scaled to inches (×1/25.4) and the
+               header is tagged imperial so CAD reads it in inches/feet.
 
     Returns:
         str: complete DXF file content.
     """
-    dxf = _DxfWriter()
+    _scale = (1.0 / 25.4) if units == 'imperial' else 1.0
+    dxf = _DxfWriter(scale=_scale, units=units)
     dxf.add_linetype("DASHED", [10.0, 6.35, -3.175])
     for name, props in LAYERS.items():
         dxf.add_layer(name, color=props["color"], linetype=props["linetype"])

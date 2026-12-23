@@ -2304,12 +2304,13 @@ _data
                 });
                 const paramsJSON = JSON.stringify(params);
                 pyodide.globals.set('_params_json', paramsJSON);
+                pyodide.globals.set('_dxf_units', _units);
                 const dxfString = await pyodide.runPythonAsync(`
 import json as _json
 from dxf_generator import meshes_to_dxf_string as _to_dxf
 _p = _json.loads(_params_json)
 _meshes = generate_preview_geometry(_p)
-_to_dxf(_meshes, _p)
+_to_dxf(_meshes, _p, _dxf_units)
 `);
                 const blob = new Blob([dxfString], { type: 'application/dxf' });
                 showDownloadReminder(blob, 'dxf');
