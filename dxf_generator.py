@@ -916,6 +916,31 @@ def _emit_intervals(dxf, a, b, intervals, layer, ox, oy):
         dxf.add_line(p, q, layer=layer)
 
 
+def _fmt_len_dxf(mm, units):
+    """Format a length (mm) for a DXF dimension label.
+
+    'mm' -> whole millimetres (e.g. "1963"). 'imperial' -> feet-inches to the
+    nearest 1/16", using ASCII ' and " for CAD compatibility (e.g. 6' 5 1/4").
+    Mirrors the tool's on-screen formatFtIn().
+    """
+    if units != 'imperial':
+        return "%.0f" % mm
+    import math
+    val = float(mm)
+    neg = val < 0
+    sixteenths = int(round(abs(val) / 25.4 * 16))
+    feet = sixteenths // 192
+    sixteenths -= feet * 192
+    whole = sixteenths // 16
+    frac = sixteenths % 16
+    inches = str(whole)
+    if frac:
+        g = math.gcd(frac, 16)
+        inches = ((str(whole) + ' ') if (whole or feet) else '') + str(frac // g) + '/' + str(16 // g)
+    body = ("%d' %s\"" % (feet, inches)) if feet else ('%s"' % inches)
+    return ('-' + body) if neg else body
+
+
 def _draw_dim_line(dxf, p1, p2, offset, layer="DIMENSIONS", label=None, norm=None):
     """Draw a simple linear dimension between *p1* and *p2*.
 
@@ -963,7 +988,7 @@ def _draw_dim_line(dxf, p1, p2, offset, layer="DIMENSIONS", label=None, norm=Non
     dxf.add_line((d2[0] - tdx - tnx, d2[1] - tdy - tny),
                  (d2[0] + tdx + tnx, d2[1] + tdy + tny), layer=layer)
     # Text label centred on dimension line
-    text = label if label is not None else "%.0f" % length
+    text = label if label is not None else _fmt_len_dxf(length, getattr(dxf, "_units", "mm"))
     text = text.replace("\n", " ")
     mid = ((d1[0] + d2[0]) / 2 + nx * 30, (d1[1] + d2[1]) / 2 + ny * 30)
     dxf.add_text(text, mid, height=50.0, layer=layer)
@@ -1411,7 +1436,7 @@ def _last_riser_rear_face(meshes, flight_num, flight_dir):
     return best
 
 
-def _compute_plan_dimensions(meshes, params, plan_min_x, plan_min_y):
+def _compute_plan_dimensions(meshes, params, plan_min_x, plan_min_y, units='mm'):
     """Return a list of dimension specs ``{p1, p2, offset, label}``."""
     # Compute plan bounding box from treads and winders ONLY.
     # Excludes risers (closing riser can extend beyond the last tread),
@@ -1479,14 +1504,14 @@ def _compute_plan_dimensions(meshes, params, plan_min_x, plan_min_y):
             if oa:
                 dims.append({"p1": (oa[0], rear_y), "p2": (oa[1], rear_y),
                              "offset": dim_offset, "norm": (0, 1),
-                             "label": "%.0f Overall O/A\nStringer to Stringer" % (oa[1] - oa[0])})
+                             "label": _fmt_len_dxf(oa[1] - oa[0], units) + " Overall O/A\nStringer to Stringer"})
             # Single flight width (flight 1 stringer to stringer).
             f1b = (min(f1x), max(f1x), min(f1y), max(f1y))
             fw = _stringer_extent_perp(meshes, "y", flight_bbox=f1b)
             if fw:
                 dims.append({"p1": (fw[0], min(f1y)), "p2": (fw[1], min(f1y)),
                              "offset": dim_offset, "norm": (0, -1),
-                             "label": "%.0f O/A\nStringer to Stringer" % (fw[1] - fw[0])})
+                             "label": _fmt_len_dxf(fw[1] - fw[0], units) + " O/A\nStringer to Stringer"})
         return dims
 
     if not flight_info:
@@ -1656,7 +1681,7 @@ def _compute_plan_dimensions(meshes, params, plan_min_x, plan_min_y):
     ext = _stringer_extent_perp(meshes, bdir, flight_bbox=fb1)
     if ext:
         width_val = ext[1] - ext[0]
-        lbl = "%.0f O/A\nStringer to Stringer" % width_val
+        lbl = _fmt_len_dxf(width_val, units) + " O/A\nStringer to Stringer"
         if bdir == "y":
             # Width is in X direction; place at the front edge of flight 1
             base_y = f1_front if f1_front is not None else bbox_min_y
@@ -1847,7 +1872,7 @@ def meshes_to_dxf_string(meshes, params, units='mm'):
     #   Each flight gets an "along direction" length dimension.
     #   Plus one stringer-to-stringer width dimension for the bottom flight.
     #   The topmost flight's dimension stops at the rear face of the last riser.
-    plan_dims = _compute_plan_dimensions(meshes, params, plan_min_x, plan_min_y)
+    plan_dims = _compute_plan_dimensions(meshes, params, plan_min_x, plan_min_y, units)
     for pd in plan_dims:
         _draw_dim_line(dxf, pd["p1"], pd["p2"], pd["offset"],
                        label=pd.get("label"), norm=pd.get("norm"))
