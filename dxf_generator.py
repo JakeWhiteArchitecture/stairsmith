@@ -52,6 +52,39 @@ _RISER_IFC_TYPES = frozenset({"riser", "winder_riser"})
 _MIN_LENGTH = 0.01
 
 
+# ── Dimension-label units (mirrors formatFtIn/unitLabel in app.js) ──
+
+def _fmt_ft_in(mm):
+    """A length in mm as feet and inches to the nearest 1/16", e.g. 2700 -> 8' 10 5/16\"."""
+    neg = mm < 0
+    sixteenths = round(abs(mm) / 25.4 * 16)
+    feet = sixteenths // 192
+    sixteenths -= feet * 192
+    whole = sixteenths // 16
+    frac = sixteenths % 16
+    if frac:
+        g = math.gcd(frac, 16)
+        inches = (f"{whole} " if (whole or feet) else "") + f"{frac // g}/{16 // g}"
+    else:
+        inches = str(whole)
+    body = f"{feet}' {inches}\"" if feet else f"{inches}\""
+    return ("-" if neg else "") + body
+
+
+def _fmt_len(mm, units):
+    return _fmt_ft_in(mm) if units == "imperial" else "%.0f" % mm
+
+
+_DIM_NUM_RE = re.compile(r"^(\d+(?:\.\d+)?)")
+
+
+def _relabel(label, units):
+    """Convert the leading mm number in a dimension label to the chosen units."""
+    if units != "imperial" or not label:
+        return label
+    return _DIM_NUM_RE.sub(lambda m: _fmt_ft_in(float(m.group(1))), label)
+
+
 # ── Minimal DXF R12 writer ──────────────────────────────────────
 
 class _DxfWriter:
@@ -916,7 +949,7 @@ def _emit_intervals(dxf, a, b, intervals, layer, ox, oy):
         dxf.add_line(p, q, layer=layer)
 
 
-def _draw_dim_line(dxf, p1, p2, offset, layer="DIMENSIONS", label=None, norm=None):
+def _draw_dim_line(dxf, p1, p2, offset, layer="DIMENSIONS", label=None, norm=None, units="mm"):
     """Draw a simple linear dimension between *p1* and *p2*.
 
     *offset* — perpendicular distance from the geometry (always positive).
@@ -963,7 +996,7 @@ def _draw_dim_line(dxf, p1, p2, offset, layer="DIMENSIONS", label=None, norm=Non
     dxf.add_line((d2[0] - tdx - tnx, d2[1] - tdy - tny),
                  (d2[0] + tdx + tnx, d2[1] + tdy + tny), layer=layer)
     # Text label centred on dimension line
-    text = label if label is not None else "%.0f" % length
+    text = _relabel(label, units) if label is not None else _fmt_len(length, units)
     text = text.replace("\n", " ")
     mid = ((d1[0] + d2[0]) / 2 + nx * 30, (d1[1] + d2[1]) / 2 + ny * 30)
     dxf.add_text(text, mid, height=50.0, layer=layer)
@@ -1850,7 +1883,7 @@ def meshes_to_dxf_string(meshes, params, units='mm'):
     plan_dims = _compute_plan_dimensions(meshes, params, plan_min_x, plan_min_y)
     for pd in plan_dims:
         _draw_dim_line(dxf, pd["p1"], pd["p2"], pd["offset"],
-                       label=pd.get("label"), norm=pd.get("norm"))
+                       label=pd.get("label"), norm=pd.get("norm"), units=units)
 
     return dxf.to_string()
 
