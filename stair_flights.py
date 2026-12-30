@@ -1202,8 +1202,9 @@ def _preview_y_shaped(p):
         meshes.extend(_spindles_landing_x(outer_corner_y, rear_x0, rear_x1, landing_z_base,
                                           name_prefix="Landing Rear Spindle", **sp_kw))
     else:
-        rear_x0 = hp
-        rear_x1 = width - hp
+        # Wall mode: span full width to abut flight stringers at corner points
+        rear_x0 = 0.0
+        rear_x1 = float(width)
         meshes.append(_stringer_landing_x(outer_corner_y, rear_x0, rear_x1, landing_z_base,
                                           name="Landing Rear Stringer"))
 
@@ -1226,42 +1227,19 @@ def _preview_y_shaped(p):
     hr_inner = max((flight1_treads + 1) * rise, flight2_start_riser * rise) + nzs + hr_rise
     inner_h = hr_inner + NEWEL_CAP
 
-    # Left inner corner (x=0, landing_y)
+    # Left inner corner (x=0, landing_y) — full newel in balustrade mode.
+    # Wall mode: no newel; stringers abut at the corner.
     if render_left:
         meshes.append(_box_mesh(0, landing_y, inner_h / 2, ns, ns, inner_h, "#8B7355",
                                 name="Left Inner Corner Newel", ifc_type="newel"))
-    else:
-        # Stub newel: 50mm below F1 stringer bottom to 50mm above F2 stringer top
-        pitch_f1 = (flight1_treads + 1) * rise + nzs
-        pitch_f2 = flight2_start_riser * rise + nzs
-        f1_str_bot = pitch_f1 - (STRINGER_HEIGHT - STRINGER_PITCH_OFFSET)
-        f2_str_top = pitch_f2 + STRINGER_PITCH_OFFSET
-        stub_bot = f1_str_bot - 50.0
-        stub_top = f2_str_top + 50.0
-        stub_h = stub_top - stub_bot
-        meshes.append(_box_mesh(0, landing_y, (stub_top + stub_bot) / 2,
-                                ns, ns, stub_h, "#8B7355",
-                                name="Left Inner Corner Stub Newel", ifc_type="newel"))
 
     # Right inner corner (x=width, landing_y)
     if render_right:
         meshes.append(_box_mesh(width, landing_y, inner_h / 2, ns, ns, inner_h, "#8B7355",
                                 name="Right Inner Corner Newel", ifc_type="newel"))
-    else:
-        pitch_f1 = (flight1_treads + 1) * rise + nzs
-        pitch_f2 = flight2_start_riser * rise + nzs
-        f1_str_bot = pitch_f1 - (STRINGER_HEIGHT - STRINGER_PITCH_OFFSET)
-        f2_str_top = pitch_f2 + STRINGER_PITCH_OFFSET
-        stub_bot = f1_str_bot - 50.0
-        stub_top = f2_str_top + 50.0
-        stub_h = stub_top - stub_bot
-        meshes.append(_box_mesh(width, landing_y, (stub_top + stub_bot) / 2,
-                                ns, ns, stub_h, "#8B7355",
-                                name="Right Inner Corner Stub Newel", ifc_type="newel"))
 
     # Outer corner posts at (0, outer_corner_y) and (width, outer_corner_y)
-    # — rear_condition zone. These anchor the landing rear balustrade and the
-    # F2/F3 outer stringers. No separate pitch-change newels on the rear edge.
+    # — front_condition zone. Full newels in balustrade mode; none in wall mode.
     oc_hr = max((flight1_treads + 1) * rise + nzs + hr_rise,
                 flight2_start_riser * rise + nzs + hr_rise)
     oc_h = oc_hr + NEWEL_CAP
@@ -1270,20 +1248,6 @@ def _preview_y_shaped(p):
                                 name="Left Outer Corner Newel", ifc_type="newel"))
         meshes.append(_box_mesh(width, outer_corner_y, oc_h / 2, ns, ns, oc_h, "#8B7355",
                                 name="Right Outer Corner Newel", ifc_type="newel"))
-    else:
-        # Wall mode: stub newels at outer corners too
-        pitch_f2 = flight2_start_riser * rise + nzs
-        f2_str_top = pitch_f2 + STRINGER_PITCH_OFFSET
-        landing_str_bot = landing_z_base + STRINGER_DROP - STRINGER_HEIGHT + STRINGER_PITCH_OFFSET
-        stub_bot = min(landing_str_bot, f2_str_top - 200.0) - 50.0
-        stub_top = f2_str_top + 50.0
-        stub_h = stub_top - stub_bot
-        meshes.append(_box_mesh(0, outer_corner_y, (stub_top + stub_bot) / 2,
-                                ns, ns, stub_h, "#8B7355",
-                                name="Left Outer Corner Stub Newel", ifc_type="newel"))
-        meshes.append(_box_mesh(width, outer_corner_y, (stub_top + stub_bot) / 2,
-                                ns, ns, stub_h, "#8B7355",
-                                name="Right Outer Corner Stub Newel", ifc_type="newel"))
 
     # Top posts at end of each upper flight
     if flight2_treads > 0:
@@ -1700,8 +1664,9 @@ def _preview_inverted_y(p):
         meshes.extend(_spindles_landing_x(landing_y, well_x0, well_x1, landing_z_base,
                                           name_prefix="Landing Front Spindle", **sp_kw))
     else:
-        well_x0 = hp
-        well_x1 = width - hp
+        # Wall mode: span full width to abut F1L/F1R stringers at corner points
+        well_x0 = 0.0
+        well_x1 = float(width)
         meshes.append(_stringer_landing_x(landing_y, well_x0, well_x1, landing_z_base,
                                           name="Landing Front Stringer"))
 
@@ -1733,51 +1698,22 @@ def _preview_inverted_y(p):
     hr_inner = max(landing_z_base, flight2_start_riser * rise) + nzs + hr_rise
     inner_h = hr_inner + NEWEL_CAP
 
-    # Front inner corners (at landing_y) — anchor the front balustrade.
-    # Wall mode: stub newel spanning F1L/F1R stringer bottom to landing
-    # front stringer top (L-shape pattern).
+    # Front inner corners (at landing_y) — full newels in balustrade mode.
+    # Wall mode: no newel; stringers abut at the corner.
     if render_front:
         meshes.append(_box_mesh(0.0, landing_y, inner_h / 2, ns, ns, inner_h, "#8B7355",
                                 name="Left Front Inner Newel", ifc_type="newel"))
         meshes.append(_box_mesh(float(width), landing_y, inner_h / 2, ns, ns, inner_h, "#8B7355",
                                 name="Right Front Inner Newel", ifc_type="newel"))
-    else:
-        f1_pitch_top = landing_z_base + nzs
-        f1_str_bot = f1_pitch_top - (STRINGER_HEIGHT - STRINGER_PITCH_OFFSET)
-        land_str_top = landing_z_base + STRINGER_DROP + STRINGER_PITCH_OFFSET
-        stub_bot = f1_str_bot - 50.0
-        stub_top = land_str_top + 50.0
-        stub_h = stub_top - stub_bot
-        stub_zc = (stub_top + stub_bot) / 2
-        meshes.append(_box_mesh(0.0, landing_y, stub_zc, ns, ns, stub_h, "#8B7355",
-                                name="Left Front Inner Stub Newel", ifc_type="newel"))
-        meshes.append(_box_mesh(float(width), landing_y, stub_zc, ns, ns, stub_h, "#8B7355",
-                                name="Right Front Inner Stub Newel", ifc_type="newel"))
 
-    # Back inner corners (at outer_corner_y) — anchor F2 balustrade and
-    # F1L/F1R back edges. Wall mode: stub newel spanning F1L/F1R stringer
-    # bottom to F2 stringer top.
-    f1_pitch_top = landing_z_base + nzs
-    f1_str_bot = f1_pitch_top - (STRINGER_HEIGHT - STRINGER_PITCH_OFFSET)
-    f2_pitch_bot = flight2_start_riser * rise + nzs
-    f2_str_top = f2_pitch_bot + STRINGER_PITCH_OFFSET
-    back_stub_bot = f1_str_bot - 50.0
-    back_stub_top = f2_str_top + 50.0
-    back_stub_h = back_stub_top - back_stub_bot
-    back_stub_zc = (back_stub_top + back_stub_bot) / 2
-
+    # Back inner corners (at outer_corner_y) — full newels in balustrade mode.
+    # Wall mode: no newel; stringers abut at the corner.
     if render_left:
         meshes.append(_box_mesh(0.0, outer_corner_y, inner_h / 2, ns, ns, inner_h, "#8B7355",
                                 name="Left Back Inner Newel", ifc_type="newel"))
-    else:
-        meshes.append(_box_mesh(0.0, outer_corner_y, back_stub_zc, ns, ns, back_stub_h, "#8B7355",
-                                name="Left Back Inner Stub Newel", ifc_type="newel"))
     if render_right:
         meshes.append(_box_mesh(float(width), outer_corner_y, inner_h / 2, ns, ns, inner_h, "#8B7355",
                                 name="Right Back Inner Newel", ifc_type="newel"))
-    else:
-        meshes.append(_box_mesh(float(width), outer_corner_y, back_stub_zc, ns, ns, back_stub_h, "#8B7355",
-                                name="Right Back Inner Stub Newel", ifc_type="newel"))
 
     # Top newels at end of F2
     if flight2_treads > 0:
