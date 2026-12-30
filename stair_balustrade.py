@@ -62,20 +62,42 @@ def _stringer_flight_y(x_pos, y_start, z_start, y_end, z_end, name="Stringer", i
     }
 
 
-def _stringer_flight_x(y_pos, x_start, z_start, x_end, z_end, name="Stringer", ifc_type="stringer"):
+def _stringer_flight_x(y_pos, x_start, z_start, x_end, z_end, name="Stringer", ifc_type="stringer", clip_z_min=None):
     """Stringer along a flight that runs in the X direction.
 
     Profile is in the X-Z plane, extruded by STRINGER_THICKNESS in Y
     centred on *y_pos*.
+
+    If *clip_z_min* is set the profile is clipped so nothing extends below
+    that Z value (e.g. ground-floor level = 0).
     """
     off = STRINGER_PITCH_OFFSET
     drop = STRINGER_HEIGHT - off
-    profile = [
+    pts = [
         [x_start, z_start - drop],
         [x_end,   z_end - drop],
         [x_end,   z_end + off],
         [x_start, z_start + off],
     ]
+    if clip_z_min is not None:
+        clipped = []
+        n = len(pts)
+        for i in range(n):
+            curr = pts[i]
+            nxt = pts[(i + 1) % n]
+            c_in = curr[1] >= clip_z_min
+            n_in = nxt[1] >= clip_z_min
+            if c_in:
+                clipped.append(curr)
+            if c_in != n_in:
+                dx = nxt[0] - curr[0]
+                dz = nxt[1] - curr[1]
+                if abs(dz) > 1e-9:
+                    t = (clip_z_min - curr[1]) / dz
+                    clipped.append([curr[0] + t * dx, clip_z_min])
+        if clipped:
+            pts = clipped
+    profile = pts
     return {
         "type": "stringer",
         "axis": "y",
@@ -607,8 +629,12 @@ def _stringer_flight_y_notched(x_pos, y_start, z_start, y_end, z_end, ftf, y_bac
 
 
 def _stringer_flight_x_notched(y_pos, x_start, z_start, x_end, z_end, ftf, x_back, tread_t,
-                               name="Stringer", ifc_type="stringer"):
-    """Pitched stringer along X with a notch at the top for landing threshold."""
+                               name="Stringer", ifc_type="stringer", clip_z_min=None):
+    """Pitched stringer along X with a notch at the top for landing threshold.
+
+    If *clip_z_min* is set the profile is clipped so nothing extends below
+    that Z value (e.g. ground-floor level = 0).
+    """
     off = STRINGER_PITCH_OFFSET
     drop = STRINGER_HEIGHT - off
     overrun_bot = ftf - tread_t
@@ -623,6 +649,24 @@ def _stringer_flight_x_notched(y_pos, x_start, z_start, x_end, z_end, ftf, x_bac
         [x_back,  z_back_top],
         [x_start, z_start + off],
     ]
+    if clip_z_min is not None:
+        clipped = []
+        n = len(profile)
+        for i in range(n):
+            curr = profile[i]
+            nxt = profile[(i + 1) % n]
+            c_in = curr[1] >= clip_z_min
+            n_in = nxt[1] >= clip_z_min
+            if c_in:
+                clipped.append(curr)
+            if c_in != n_in:
+                _dx = nxt[0] - curr[0]
+                _dz = nxt[1] - curr[1]
+                if abs(_dz) > 1e-9:
+                    t = (clip_z_min - curr[1]) / _dz
+                    clipped.append([curr[0] + t * _dx, clip_z_min])
+        if clipped:
+            profile = clipped
     return {
         "type": "stringer",
         "axis": "y",
