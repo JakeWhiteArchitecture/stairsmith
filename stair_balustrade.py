@@ -591,12 +591,14 @@ def _stringer_flight_y_notched(x_pos, y_start, z_start, y_end, z_end, ftf, y_bac
     dy = y_end - y_start
     slope = (z_end - z_start) / dy if dy != 0 else 0
     z_back_top = z_end + off + slope * (y_back - y_end)
+    # Cap the stringer top at floor level — it must not protrude above ftf
+    z_back_top = min(z_back_top, ftf)
     profile = [
         [y_start, z_start - drop],      # 0  bottom at start
         [y_end,   z_end - drop],         # 1  bottom at riser back
         [y_end,   overrun_bot],          # 2  vertical cut to threshold underside
         [y_back,  overrun_bot],          # 3  horizontal to threshold back
-        [y_back,  z_back_top],           # 4  up to pitch line at threshold back
+        [y_back,  z_back_top],           # 4  up to pitch line (capped at ftf)
         [y_start, z_start + off],        # 5  pitch line back to start
     ]
     if clip_z_min is not None:
@@ -641,6 +643,8 @@ def _stringer_flight_x_notched(y_pos, x_start, z_start, x_end, z_end, ftf, x_bac
     dx = x_end - x_start
     slope = (z_end - z_start) / dx if dx != 0 else 0
     z_back_top = z_end + off + slope * (x_back - x_end)
+    # Cap the stringer top at floor level — it must not protrude above ftf
+    z_back_top = min(z_back_top, ftf)
     profile = [
         [x_start, z_start - drop],
         [x_end,   z_end - drop],
