@@ -15,6 +15,7 @@ from stair_flights import (
     _preview_single_winder,
     _preview_double_winder,
     _preview_y_shaped,
+    _preview_inverted_y,
 )
 
 
@@ -40,6 +41,8 @@ def generate_preview_geometry(params):
         meshes = _preview_double_winder(p)
     elif stair_type == "y_shaped":
         meshes = _preview_y_shaped(p)
+    elif stair_type == "inverted_y":
+        meshes = _preview_inverted_y(p)
     else:
         return []
 
