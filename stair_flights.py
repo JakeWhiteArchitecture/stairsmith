@@ -1177,23 +1177,21 @@ def _preview_y_shaped(p):
                                                      name="Flight 3 Outer Stringer"))
 
     # ── Landing back-edge balustrade ──────────────────────────────────────
-    # Horizontal balustrade along the landing back edge (y=outer_corner_y)
-    # between the two upper flights' outer stringers.  Rendered per side
-    # according to the corresponding condition.
-    if render_left:
-        meshes.append(_handrail_landing_x(outer_corner_y, -hp, 0 + hp, landing_z_base,
-                                          name="Landing Handrail Left", **hr_kw))
-        meshes.append(_baserail_landing_x(outer_corner_y, -hp, 0 + hp, landing_z_base,
-                                          name="Landing Baserail Left", **br_kw))
-        meshes.extend(_spindles_landing_x(outer_corner_y, -hp, 0 + hp, landing_z_base,
-                                          name_prefix="Landing Spindle Left", **sp_kw))
-    if render_right:
-        meshes.append(_handrail_landing_x(outer_corner_y, width - hp, width + hp, landing_z_base,
-                                          name="Landing Handrail Right", **hr_kw))
-        meshes.append(_baserail_landing_x(outer_corner_y, width - hp, width + hp, landing_z_base,
-                                          name="Landing Baserail Right", **br_kw))
-        meshes.extend(_spindles_landing_x(outer_corner_y, width - hp, width + hp, landing_z_base,
-                                          name_prefix="Landing Spindle Right", **sp_kw))
+    # Continuous horizontal balustrade along the landing rear edge
+    # (y=outer_corner_y), spanning newel-face to newel-face between the two
+    # outer corner newels.  Always present — the rear edge is an open fall
+    # hazard regardless of side conditions.  Includes stringer, handrail,
+    # baserail and spindles, matching the L-shape flat-landing treatment.
+    rear_x0 = hp            # right face of left outer corner newel
+    rear_x1 = width - hp    # left face of right outer corner newel
+    meshes.append(_stringer_landing_x(outer_corner_y, rear_x0, rear_x1, landing_z_base,
+                                      name="Landing Rear Stringer"))
+    meshes.append(_handrail_landing_x(outer_corner_y, rear_x0, rear_x1, landing_z_base,
+                                      name="Landing Rear Handrail", **hr_kw))
+    meshes.append(_baserail_landing_x(outer_corner_y, rear_x0, rear_x1, landing_z_base,
+                                      name="Landing Rear Baserail", **br_kw))
+    meshes.extend(_spindles_landing_x(outer_corner_y, rear_x0, rear_x1, landing_z_base,
+                                      name_prefix="Landing Rear Spindle", **sp_kw))
 
     # ── Newel posts ───────────────────────────────────────────────────────
     # Bottom posts (foot of F1)
@@ -1226,15 +1224,14 @@ def _preview_y_shaped(p):
     meshes.append(_box_mesh(width, corner_y, inner_h / 2, ns, ns, inner_h, "#8B7355",
                             name="Flight 3 Inner Corner Newel", ifc_type="newel"))
 
-    # Outer corner posts at landing back corners
+    # Outer corner posts at landing back corners — always present to anchor
+    # the continuous rear-edge balustrade
     oc_hr = max(hr_pc1, flight2_start_riser * rise + nzs + hr_rise)
     oc_h = oc_hr + NEWEL_CAP
-    if render_left:
-        meshes.append(_box_mesh(0, outer_corner_y, oc_h / 2, ns, ns, oc_h, "#8B7355",
-                                name="Left Outer Corner Newel", ifc_type="newel"))
-    if render_right:
-        meshes.append(_box_mesh(width, outer_corner_y, oc_h / 2, ns, ns, oc_h, "#8B7355",
-                                name="Right Outer Corner Newel", ifc_type="newel"))
+    meshes.append(_box_mesh(0, outer_corner_y, oc_h / 2, ns, ns, oc_h, "#8B7355",
+                            name="Left Outer Corner Newel", ifc_type="newel"))
+    meshes.append(_box_mesh(width, outer_corner_y, oc_h / 2, ns, ns, oc_h, "#8B7355",
+                            name="Right Outer Corner Newel", ifc_type="newel"))
 
     # Pitch-change posts at upper flight starts (on outer edge)
     hr_pc2 = flight2_start_riser * rise + nzs + hr_rise
