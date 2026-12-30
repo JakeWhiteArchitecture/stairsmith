@@ -852,6 +852,67 @@ def _preview_single_winder(p):
             top_z_center = (newel_bottom + newel_top) / 2
             meshes.append(_box_mesh(top_post_x, outer_y_pos, top_z_center, ns, ns, top_h, "#8B7355"))
 
+    # --- Stub newels for wall conditions (single winder) ---
+    # Same pattern as the double-winder: in wall condition there are no
+    # full-height newels to terminate stringers against, so add short stubs
+    # at each stringer termination point.
+    if not render_inner or not render_outer:
+        nzs_w = rise * nosing / going
+        inner_y_val = landing_y
+
+        def _add_stub_sw(x, y, z_bot, z_top, name):
+            h = z_top - z_bot
+            if h <= 0:
+                return
+            meshes.append(_box_mesh(x, y, (z_top + z_bot) / 2, ns, ns, h, "#8B7355",
+                                    name=name, ifc_type="newel"))
+
+        # Bottom of Flight 1
+        if flight1_treads > 0:
+            f1_pitch_bot = rise + nzs_hr
+            f1_str_bot = f1_pitch_bot - (STRINGER_HEIGHT - STRINGER_PITCH_OFFSET)
+            stub_bot = max(0.0, f1_str_bot - 50.0)
+            stub_top = f1_pitch_bot + STRINGER_PITCH_OFFSET + 50.0
+            if not render_inner:
+                _add_stub_sw(inner_x, bottom_post_y, stub_bot, stub_top,
+                             "Inner Bottom Stub Newel")
+            if not render_outer:
+                _add_stub_sw(outer_x, bottom_post_y, stub_bot, stub_top,
+                             "Outer Bottom Stub Newel")
+
+        # Top of Flight 2 — terminates the notched stringers at the threshold
+        if flight2_treads > 0:
+            pitch_top = (flight2_start_riser + flight2_treads) * rise + nzs_hr
+            f2_str_bot_top = pitch_top - (STRINGER_HEIGHT - STRINGER_PITCH_OFFSET)
+            stub_bot = f2_str_bot_top - 50.0
+            stub_top = ftf + STRINGER_PITCH_OFFSET + 50.0
+            if not render_inner:
+                _add_stub_sw(top_post_x, inner_y_val, stub_bot, stub_top,
+                             "Inner Top Stub Newel")
+            if not render_outer:
+                _add_stub_sw(top_post_x, outer_y_pos, stub_bot, stub_top,
+                             "Outer Top Stub Newel")
+
+        # Outer landing corners for flat-landing turns
+        if not render_outer and actual_winders == 0:
+            landing_z_val = winder_start_riser * rise
+            f1_y1_val = flight1_treads * going + flight1_shift_y
+            pitch_f1_top = (flight1_treads + 1) * rise + nzs_w
+            f1_str_bot = pitch_f1_top - (STRINGER_HEIGHT - STRINGER_PITCH_OFFSET)
+            landing_str_top = landing_z_val + STRINGER_DROP + STRINGER_PITCH_OFFSET
+            _add_stub_sw(outer_x, f1_y1_val, f1_str_bot - 50.0,
+                         landing_str_top + 50.0, "Outer Corner 1 Stub Newel")
+            _add_stub_sw(outer_x, outer_y_pos, f1_str_bot - 50.0,
+                         landing_str_top + 50.0, "Outer Corner 1 Rear Stub Newel")
+
+            f2_x0_val = (-winder_offset - nosing - riser_t / 2) if turn_dir == "left" \
+                else (width + winder_offset + nosing + riser_t / 2)
+            pitch_f2_bot = flight2_start_riser * rise + nzs_w
+            f2_str_top_bot = pitch_f2_bot + STRINGER_PITCH_OFFSET
+            _add_stub_sw(f2_x0_val, outer_y_pos,
+                         landing_str_top - STRINGER_HEIGHT - 50.0,
+                         f2_str_top_bot + 50.0, "Outer Corner 2 Stub Newel")
+
     return meshes
 
 
@@ -2531,6 +2592,83 @@ def _preview_double_winder(p):
             top_h = newel_top - newel_bottom
             top_z_center = (newel_bottom + newel_top) / 2
             meshes.append(_box_mesh(f3_outer_x_val, top_post_y, top_z_center, ns, ns, top_h, "#8B7355"))
+
+    # --- Stub newels for wall conditions ---
+    # In wall condition there are no full-height newels to terminate the
+    # stringers against, so the boards end in mid-air. Add short stub newels
+    # at every stringer termination point, following the same pattern as the
+    # inner-corner stubs above: 50mm below the lower stringer bottom to 50mm
+    # above the upper stringer top (or finished floor level at the top end).
+    if not render_inner or not render_outer:
+        nzs_w = rise * nosing / going
+        if turn1_dir == turn2_dir:
+            f3_outer_x_wall = flight3_start_x + corner1_x
+            f3_inner_x_wall = flight3_start_x + width - corner1_x
+        else:
+            f3_outer_x_wall = flight3_start_x + width - corner1_x
+            f3_inner_x_wall = flight3_start_x + corner1_x
+        outer_x_wall = width - corner1_x
+
+        def _add_stub(x, y, z_bot, z_top, name):
+            h = z_top - z_bot
+            if h <= 0:
+                return
+            meshes.append(_box_mesh(x, y, (z_top + z_bot) / 2, ns, ns, h, "#8B7355",
+                                    name=name, ifc_type="newel"))
+
+        # Bottom of Flight 1 — stub from 50mm below ground-level stringer
+        # bottom up to 50mm above the first pitch line.
+        if flight1_treads > 0:
+            f1_pitch_bot = rise + nzs_hr
+            f1_str_bot = f1_pitch_bot - (STRINGER_HEIGHT - STRINGER_PITCH_OFFSET)
+            stub_bot = max(0.0, f1_str_bot - 50.0)
+            stub_top = f1_pitch_bot + STRINGER_PITCH_OFFSET + 50.0
+            if not render_inner:
+                _add_stub(corner1_x, bottom_post_y, stub_bot, stub_top,
+                          "Inner Bottom Stub Newel")
+            if not render_outer:
+                _add_stub(outer_x_wall, bottom_post_y, stub_bot, stub_top,
+                          "Outer Bottom Stub Newel")
+
+        # Top of Flight 3 — stub from 50mm below the top stringer bottom up
+        # to 50mm above finished floor level, terminating the notched stringers.
+        if flight3_treads > 0:
+            pitch_top = (flight3_riser_start + flight3_treads) * rise + nzs_hr
+            f3_str_bot_top = pitch_top - (STRINGER_HEIGHT - STRINGER_PITCH_OFFSET)
+            stub_bot = f3_str_bot_top - 50.0
+            stub_top = ftf + STRINGER_PITCH_OFFSET + 50.0
+            if not render_inner:
+                _add_stub(f3_inner_x_wall, top_post_y, stub_bot, stub_top,
+                          "Inner Top Stub Newel")
+            if not render_outer:
+                _add_stub(f3_outer_x_wall, top_post_y, stub_bot, stub_top,
+                          "Outer Top Stub Newel")
+
+        # Outer landing corners — stub newels where the outer flight stringers
+        # meet the flat landing stringers. Only for flat-landing turns; winder
+        # turns already have their outer corner posts from the balustrade path.
+        if not render_outer and actual_winders1 == 0 and actual_winders2 == 0:
+            landing1_z_val = turn1_winder_start * rise
+            landing2_z_val = turn2_winder_start * rise
+            f1_y1_val = flight1_treads * going + flight1_shift_y
+            outer_y_wall = landing1_y + width
+            outer_corner_y2_wall = corner2_y + width
+
+            pitch_f1_top = (flight1_treads + 1) * rise + nzs_w
+            f1_str_bot = pitch_f1_top - (STRINGER_HEIGHT - STRINGER_PITCH_OFFSET)
+            landing1_str_top = landing1_z_val + STRINGER_DROP + STRINGER_PITCH_OFFSET
+            _add_stub(outer_x_wall, f1_y1_val, f1_str_bot - 50.0,
+                      landing1_str_top + 50.0, "Outer Corner 1 Stub Newel")
+            if not half_landing:
+                _add_stub(outer_x_wall, outer_y_wall, f1_str_bot - 50.0,
+                          landing1_str_top + 50.0, "Outer Corner 1 Rear Stub Newel")
+
+            pitch_f3_bot = flight3_riser_start * rise + nzs_w
+            f3_str_top_bot = pitch_f3_bot + STRINGER_PITCH_OFFSET
+            landing2_str_top = landing2_z_val + STRINGER_DROP + STRINGER_PITCH_OFFSET
+            _add_stub(f3_outer_x_wall, outer_corner_y2_wall,
+                      landing2_str_top - STRINGER_HEIGHT - 50.0,
+                      f3_str_top_bot + 50.0, "Outer Corner 2 Stub Newel")
 
     if half_landing:
         # Flight 2 has no treads, so any balustrade member that ran along it
