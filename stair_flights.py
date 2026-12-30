@@ -858,10 +858,12 @@ def _preview_single_winder(p):
 
 
 def _preview_y_shaped(p):
-    """Y-shaped stair: Flight 1 goes +Y, then a flat landing, with two departure flights
-    springing symmetrically — Flight 2L going -X from x=0 and Flight 2R going +X from x=width.
-    No winders; always a flat landing. No mirror or winder toggle applicable.
-    """
+    """Y-shaped stair: lower flight (Flight 1, +Y) rises to a flat landing,
+    then two mirrored upper flights depart — Flight 2 going -X from the left
+    edge and Flight 3 going +X from the right edge. Always a flat landing;
+    no winders. left_condition governs F1-left + F2-outer; right_condition
+    governs F1-right + F3-outer. Inner sides of F2/F3 (fronting the landing
+    well) always carry a balustrade."""
     meshes = []
     width = p["stair_width"] - STRINGER_THICKNESS
     going = p["going"]
@@ -877,13 +879,14 @@ def _preview_y_shaped(p):
     sp_kw = {"spindle_size": p["spindle_width"], "hr_height": p["handrail_height"],
              "hr_rise": p["handrail_rise"], "br_height": p["baserail_height"]}
 
-    # left_condition controls F1 left side (x=0) + F2L outer (y=outer_corner_y)
-    # right_condition controls F1 right side (x=width) + F2R outer (y=outer_corner_y)
-    render_left  = p["left_condition"]  == "balustrade"
+    render_left = p["left_condition"] == "balustrade"
     render_right = p["right_condition"] == "balustrade"
 
-    # Always flat landing — split treads between F1 and F2
-    straight_treads = num_treads
+    # ── Flight distribution ───────────────────────────────────────────────
+    # The landing consumes one tread level, so the distributable treads are
+    # num_treads - 1.  Flight 2 and Flight 3 are mirrored and share the same
+    # tread count (flight2_steps applies to both).
+    straight_treads = num_treads - 1
     f1_ov, f2_ov = p.get("flight1_steps", -1), p.get("flight2_steps", -1)
     if f1_ov >= 0 and f2_ov >= 0 and f1_ov + f2_ov == straight_treads:
         flight1_treads = f1_ov
@@ -891,36 +894,47 @@ def _preview_y_shaped(p):
     else:
         flight1_treads = straight_treads // 2
         flight2_treads = straight_treads - flight1_treads
+    flight2_treads = max(0, flight2_treads)
+    flight1_treads = max(0, flight1_treads)
 
     ns = p["newel_size"]
     hp = ns / 2.0
-    flight1_shift_y = 0.0
+    nzs = rise * nosing / going
+    riser_h = rise - tread_t
     bottom_post_y = -nosing
 
-    # ── Flight 1 treads (+Y) ──────────────────────────────────────────────
+    # ── Key levels and positions ──────────────────────────────────────────
+    # F1 treads at levels 1..flight1_treads; landing at level flight1_treads+1;
+    # F2/F3 treads at levels flight1_treads+2 .. flight1_treads+1+flight2_treads.
+    landing_riser = flight1_treads + 1          # riser index of the landing level
+    flight2_start_riser = flight1_treads + 2    # first riser above the landing
+    corner_y = flight1_treads * going           # Y of F1 top riser / landing front
+    outer_corner_y = corner_y + width           # Y of landing back edge
+    landing_z = landing_riser * rise - tread_t  # landing tread top surface
+    landing_z_base = landing_riser * rise       # landing structural level
+    ftf = (num_treads + 1) * rise               # floor-to-floor
+
+    # ── Flight 1 treads and risers (+Y) ───────────────────────────────────
     for i in range(flight1_treads):
         tread_y = i * going - nosing
         tread_z = (i + 1) * rise - tread_t
         tread_length = going + nosing + riser_t
         meshes.append(_box_mesh(
             width / 2, tread_y + tread_length / 2, tread_z + tread_t / 2,
-            width, tread_length, tread_t, "#c8a87c"
+            width, tread_length, tread_t, "#c8a87c",
+            name=f"Flight 1 Tread {i+1}", ifc_type="tread",
         ))
-
-    riser_h = rise - tread_t
     for i in range(flight1_treads + 1):
         if riser_t > 0:
             meshes.append(_box_mesh(
                 width / 2, i * going + riser_t / 2, i * rise + riser_h / 2,
-                width, riser_t, riser_h, "#e8dcc8"
+                width, riser_t, riser_h, "#e8dcc8",
+                name=f"Flight 1 Riser {i+1}", ifc_type="riser",
             ))
 
-    winder_start_riser = flight1_treads + 1
-    corner_y = flight1_treads * going        # top riser Y of F1
-    outer_corner_y = corner_y + width        # far edge of landing
-
-    # ── Landing tread (flat, extends both sides) ──────────────────────────
-    landing_z = winder_start_riser * rise - tread_t
+    # ── Landing ───────────────────────────────────────────────────────────
+    # Spans full width in X plus nosing/riser extensions each side; depth in Y
+    # equals the stair width so the upper flights are square to the lower.
     ext = nosing + riser_t
     meshes.append(_box_mesh(
         width / 2, corner_y + width / 2, landing_z + tread_t / 2,
@@ -928,83 +942,78 @@ def _preview_y_shaped(p):
         name="Landing", ifc_type="landing",
     ))
 
-    # Landing consumes 1 rise; adjust flight 2
-    flight2_start_riser = winder_start_riser + 1
-    flight2_treads = max(0, flight2_treads - 1)
-
-    winder_offset = 0.0
+    # ── Upper flight geometry (shared by F2 and F3) ───────────────────────
     flight2_shift = nosing + riser_t / 2
-
-    # ── Departure flight coordinates ─────────────────────────────────────
-    # F2L goes -X from x=0;  F2R goes +X from x=width
-    f2L_x0 = -(nosing + riser_t / 2)
-    f2L_x1 = -(flight2_treads * going + nosing + riser_t / 2)
-    f2R_x0 =  width + nosing + riser_t / 2
-    f2R_x1 =  width + flight2_treads * going + nosing + riser_t / 2
-
-    nzs = rise * nosing / going
     f2_z0 = flight2_start_riser * rise + nzs
     f2_z1 = (flight2_start_riser + flight2_treads) * rise + nzs
+    z_fl = riser_t * rise / (2 * going)
 
-    # ── F2L treads ────────────────────────────────────────────────────────
+    # Flight 2 (left upper): departs x=0 going -X
+    f2L_x0 = -(nosing + riser_t / 2)
+    f2L_x1 = -(flight2_treads * going + nosing + riser_t / 2)
+    # Flight 3 (right upper): departs x=width going +X
+    f2R_x0 = width + nosing + riser_t / 2
+    f2R_x1 = width + flight2_treads * going + nosing + riser_t / 2
+
+    # ── Flight 2 treads and risers (-X) ───────────────────────────────────
     for i in range(flight2_treads):
         tread_z = (flight2_start_riser + i) * rise - tread_t
         tread_x = -(i * going) - going / 2 + nosing / 2 - flight2_shift
         meshes.append(_box_mesh(
             tread_x, corner_y + width / 2, tread_z + tread_t / 2,
-            going + nosing + riser_t, width, tread_t, "#c8a87c"
+            going + nosing + riser_t, width, tread_t, "#c8a87c",
+            name=f"Flight 2 Tread {i+1}", ifc_type="tread",
         ))
-
-    # ── F2R treads ────────────────────────────────────────────────────────
-    for i in range(flight2_treads):
-        tread_z = (flight2_start_riser + i) * rise - tread_t
-        tread_x = width + i * going + going / 2 - nosing / 2 + flight2_shift
-        meshes.append(_box_mesh(
-            tread_x, corner_y + width / 2, tread_z + tread_t / 2,
-            going + nosing + riser_t, width, tread_t, "#c8a87c"
-        ))
-
-    # ── F2L risers ────────────────────────────────────────────────────────
     if riser_t > 0:
         for i in range(flight2_treads + 1):
             riser_z = (flight2_start_riser + i - 1) * rise + riser_h / 2
             riser_x = -(i * going + nosing + riser_t / 2)
             meshes.append(_box_mesh(
                 riser_x, corner_y + width / 2, riser_z,
-                riser_t, width, riser_h, "#e8dcc8"
+                riser_t, width, riser_h, "#e8dcc8",
+                name=f"Flight 2 Riser {i+1}", ifc_type="riser",
             ))
 
-    # ── F2R risers ────────────────────────────────────────────────────────
+    # ── Flight 3 treads and risers (+X, mirror of Flight 2) ───────────────
+    for i in range(flight2_treads):
+        tread_z = (flight2_start_riser + i) * rise - tread_t
+        tread_x = width + i * going + going / 2 - nosing / 2 + flight2_shift
+        meshes.append(_box_mesh(
+            tread_x, corner_y + width / 2, tread_z + tread_t / 2,
+            going + nosing + riser_t, width, tread_t, "#c8a87c",
+            name=f"Flight 3 Tread {i+1}", ifc_type="tread",
+        ))
     if riser_t > 0:
         for i in range(flight2_treads + 1):
             riser_z = (flight2_start_riser + i - 1) * rise + riser_h / 2
             riser_x = width + i * going + nosing + riser_t / 2
             meshes.append(_box_mesh(
                 riser_x, corner_y + width / 2, riser_z,
-                riser_t, width, riser_h, "#e8dcc8"
+                riser_t, width, riser_h, "#e8dcc8",
+                name=f"Flight 3 Riser {i+1}", ifc_type="riser",
             ))
 
-    # ── Threshold strips ──────────────────────────────────────────────────
-    ftf = (num_treads + 1) * rise
+    # ── Threshold strips at top of each upper flight ──────────────────────
     threshold_d = p["threshold_depth"]
     thresh_front_L = -(flight2_treads * going) + nosing
-    thresh_back_L  = thresh_front_L - threshold_d
-    thresh_front_R =  width + flight2_treads * going - nosing
-    thresh_back_R  = thresh_front_R + threshold_d
+    thresh_back_L = thresh_front_L - threshold_d
+    thresh_front_R = width + flight2_treads * going - nosing
+    thresh_back_R = thresh_front_R + threshold_d
     meshes.append(_box_mesh(
         (thresh_front_L + thresh_back_L) / 2, corner_y + width / 2, ftf - tread_t / 2,
         threshold_d, width, tread_t, "#c8a87c",
-        name="Threshold L", ifc_type="threshold",
+        name="Flight 2 Threshold", ifc_type="threshold",
     ))
     meshes.append(_box_mesh(
         (thresh_front_R + thresh_back_R) / 2, corner_y + width / 2, ftf - tread_t / 2,
         threshold_d, width, tread_t, "#c8a87c",
-        name="Threshold R", ifc_type="threshold",
+        name="Flight 3 Threshold", ifc_type="threshold",
     ))
 
-    # ── Stringer setup ───────────────────────────────────────────────────
+    # ── Stringer / balustrade setup ───────────────────────────────────────
     st2 = STRINGER_THICKNESS / 2
-    landing_z_base = winder_start_riser * rise
+    NEWEL_CAP = 150.0
+    hr_rise = p["handrail_rise"]
     land_top = landing_z_base + STRINGER_DROP
     z_ext = land_top - STRINGER_PITCH_OFFSET
 
@@ -1014,194 +1023,248 @@ def _preview_y_shaped(p):
     f1_z0 = rise + nzs
     f1_z1 = (flight1_treads + 1) * rise + nzs
     dy1 = f1_y1 - f1_y0
-
-    # Extend pitch line to landing elevation (for wall condition)
-    f1_y1_ext = f1_y1 + (z_ext - f1_z1) * dy1 / (f1_z1 - f1_z0) if abs(f1_z1 - f1_z0) > 1e-9 else f1_y1
-
-    # F2 pitch-line coordinates
-    dx_L = f2L_x1 - f2L_x0
-    dz_L = f2_z1 - f2_z0
-    dx_R = f2R_x1 - f2R_x0
-    dz_R = f2_z1 - f2_z0
-    f2L_x0_ext = f2L_x0 + (z_ext - f2_z0) * dx_L / dz_L if abs(dz_L) > 1e-9 else f2L_x0
-    f2R_x0_ext = f2R_x0 + (z_ext - f2_z0) * dx_R / dz_R if abs(dz_R) > 1e-9 else f2R_x0
-
     bot_face_y = bottom_post_y + hp
 
-    # ── Flight 1 stringers ────────────────────────────────────────────────
-    if flight1_treads > 0:
-        # Trim top of stringer/balustrade at pitch-change newel face
-        pc_face_y = f1_y1 - hp
-        if abs(dy1) > 1e-9:
-            t_top = (pc_face_y - f1_y0) / dy1
-            f1_y1_trim = pc_face_y
-            f1_z1_trim = f1_z0 + t_top * (f1_z1 - f1_z0)
-        else:
-            f1_y1_trim = f1_y1
-            f1_z1_trim = f1_z1
-
-        # Clip balustrade start at bottom-post face
-        def _clip_start(y0, z0, y1, z1):
-            if abs(y1 - y0) > 1e-9 and bot_face_y > y0:
-                t = min(1.0, (bot_face_y - y0) / (y1 - y0))
-                return y0 + t * (y1 - y0), z0 + t * (z1 - z0)
+    def _clip_y(y0, z0, y1, z1, face):
+        """Clip a Y-direction pitch line at the given Y face."""
+        dy = y1 - y0
+        if abs(dy) < 1e-9:
             return y0, z0
+        t = max(0.0, min(1.0, (face - y0) / dy))
+        return y0 + t * dy, z0 + t * (z1 - z0)
 
-        f1_y0_c, f1_z0_c = _clip_start(f1_y0, f1_z0, f1_y1, f1_z1)
+    def _clip_x(x0, z0, x1, z1, face):
+        """Clip an X-direction pitch line at the given X face."""
+        dx = x1 - x0
+        if abs(dx) < 1e-9:
+            return x0, z0
+        t = max(0.0, min(1.0, (face - x0) / dx))
+        return x0 + t * dx, z0 + t * (z1 - z0)
+
+    # ── Flight 1 stringers and balustrade ─────────────────────────────────
+    if flight1_treads > 0:
+        pc_face_y = f1_y1 - hp  # pitch-change newel face at top of F1
+        f1_y1_trim, f1_z1_trim = _clip_y(f1_y0, f1_z0, f1_y1, f1_z1, pc_face_y)
+        f1_y0_c, f1_z0_c = _clip_y(f1_y0, f1_z0, f1_y1, f1_z1, bot_face_y)
         # Stringer starts at rear face of bottom post
-        f1_y0_str = bot_face_y
-        if abs(f1_y1 - f1_y0) > 1e-9:
-            t_str = (bot_face_y - f1_y0) / (f1_y1 - f1_y0)
-            f1_z0_str = f1_z0 + t_str * (f1_z1 - f1_z0)
-        else:
-            f1_z0_str = f1_z0
+        f1_y0_str, f1_z0_str = _clip_y(f1_y0, f1_z0, f1_y1, f1_z1, bot_face_y)
+        slope_f1 = (f1_z1 - f1_z0) / dy1 if abs(dy1) > 1e-9 else 0
+        # Wall-condition extension: pitch line extended to landing elevation
+        f1_y1_ext = f1_y1 + (z_ext - f1_z1) * dy1 / (f1_z1 - f1_z0) if abs(f1_z1 - f1_z0) > 1e-9 else f1_y1
 
-        _slope_f1 = (f1_z1 - f1_z0) / (f1_y1 - f1_y0) if abs(f1_y1 - f1_y0) > 1e-9 else 0
+        for x_pos, render, side in ((0.0, render_left, "Left"),
+                                    (width, render_right, "Right")):
+            if render:
+                meshes.append(_stringer_flight_y(x_pos, f1_y0_str, f1_z0_str,
+                                                 f1_y1_trim, f1_z1_trim,
+                                                 name=f"{side} Stringer F1", clip_z_min=0))
+                meshes.append(_handrail_flight_y(x_pos, f1_y0_c, f1_z0_c,
+                                                 f1_y1_trim, f1_z1_trim,
+                                                 name=f"{side} Handrail F1", **hr_kw))
+                meshes.append(_baserail_flight_y(x_pos, f1_y0_c, f1_z0_c,
+                                                 f1_y1_trim, f1_z1_trim,
+                                                 name=f"{side} Baserail F1", **br_kw))
+                meshes.extend(_spindles_flight_y(x_pos, f1_y0_c, f1_z0_c,
+                                                 f1_y1_trim, f1_z1_trim,
+                                                 name_prefix=f"{side} Spindle F1", **sp_kw))
+            else:
+                f1_y0_w = f1_y0 - WALL_STRINGER_EXTENSION
+                f1_z0_w = f1_z0 - WALL_STRINGER_EXTENSION * slope_f1
+                meshes.append(_stringer_flight_y(x_pos, f1_y0_w, f1_z0_w,
+                                                 f1_y1_ext, z_ext,
+                                                 name=f"{side} Stringer F1", clip_z_min=0))
 
-        # Left side (x=0)
-        if render_left:
-            meshes.append(_stringer_flight_y(0, f1_y0_str, f1_z0_str, f1_y1_trim, f1_z1_trim, clip_z_min=0))
-            meshes.append(_handrail_flight_y(0, f1_y0_c, f1_z0_c, f1_y1_trim, f1_z1_trim, **hr_kw))
-            meshes.append(_baserail_flight_y(0, f1_y0_c, f1_z0_c, f1_y1_trim, f1_z1_trim, **br_kw))
-            meshes.extend(_spindles_flight_y(0, f1_y0_c, f1_z0_c, f1_y1_trim, f1_z1_trim, **sp_kw))
-        else:
-            f1_y0_w = f1_y0 - WALL_STRINGER_EXTENSION
-            f1_z0_w = f1_z0 - WALL_STRINGER_EXTENSION * _slope_f1
-            meshes.append(_stringer_flight_y(0, f1_y0_w, f1_z0_w, f1_y1_ext, z_ext, clip_z_min=0))
-
-        # Right side (x=width)
-        if render_right:
-            meshes.append(_stringer_flight_y(width, f1_y0_str, f1_z0_str, f1_y1_trim, f1_z1_trim, clip_z_min=0))
-            meshes.append(_handrail_flight_y(width, f1_y0_c, f1_z0_c, f1_y1_trim, f1_z1_trim, **hr_kw))
-            meshes.append(_baserail_flight_y(width, f1_y0_c, f1_z0_c, f1_y1_trim, f1_z1_trim, **br_kw))
-            meshes.extend(_spindles_flight_y(width, f1_y0_c, f1_z0_c, f1_y1_trim, f1_z1_trim, **sp_kw))
-        else:
-            f1_y0_w = f1_y0 - WALL_STRINGER_EXTENSION
-            f1_z0_w = f1_z0 - WALL_STRINGER_EXTENSION * _slope_f1
-            meshes.append(_stringer_flight_y(width, f1_y0_w, f1_z0_w, f1_y1_ext, z_ext, clip_z_min=0))
-
-    # ── Landing stringers ─────────────────────────────────────────────────
-    # Y-direction landing stringers at x=0 and x=width removed — not required
-    # for the Y-shaped stair; the departure flight inner/outer stringers frame
-    # each branch directly.  X-direction stringers also not needed.
-
-    # Landing handrails / baserails / spindles
-    # Y-direction side balustrades (x=0 and x=width) removed — not required at the landing sides.
-    if render_left:
-        meshes.append(_handrail_landing_x(outer_corner_y, f2L_x0 + hp, 0 - hp, landing_z_base, **hr_kw))
-        meshes.append(_baserail_landing_x(outer_corner_y, f2L_x0 + hp, 0 - hp, landing_z_base, **br_kw))
-        meshes.extend(_spindles_landing_x(outer_corner_y, f2L_x0 + hp, 0 - hp, landing_z_base, **sp_kw))
-
-    if render_right:
-        meshes.append(_handrail_landing_x(outer_corner_y, width + hp, f2R_x0 - hp, landing_z_base, **hr_kw))
-        meshes.append(_baserail_landing_x(outer_corner_y, width + hp, f2R_x0 - hp, landing_z_base, **br_kw))
-        meshes.extend(_spindles_landing_x(outer_corner_y, width + hp, f2R_x0 - hp, landing_z_base, **sp_kw))
-
-    # ── Departure flight stringers ────────────────────────────────────────
+    # ── Upper flight stringers and balustrade ─────────────────────────────
     if flight2_treads > 0:
-        z_fl = riser_t * rise / (2 * going)
         f2L_x1_fl = f2L_x1 - riser_t / 2
         f2L_z1_fl = f2_z1 + z_fl
         f2R_x1_fl = f2R_x1 + riser_t / 2
         f2R_z1_fl = f2_z1 + z_fl
 
-        # Inner corner face positions for trimming balustrade start
-        c_ns = max(ns, 100.0) if (flight1_treads == 0 or flight2_treads == 0) else ns
-        c_hp = c_ns / 2.0
-        c_face_x_L = 0     - c_hp   # -X face of inner corner at x=0
-        c_face_x_R = width + c_hp   # +X face of inner corner at x=width
-        top_face_x_L = thresh_front_L + hp   # end-post face toward F2L
-        top_face_x_R = thresh_front_R - hp   # end-post face toward F2R
+        # Newel face positions for trimming
+        c_face_x_L = -hp              # inner corner newel -X face (at x=0)
+        c_face_x_R = width + hp       # inner corner newel +X face (at x=width)
+        top_face_x_L = thresh_front_L + hp   # top newel face toward F2
+        top_face_x_R = thresh_front_R - hp   # top newel face toward F3
+        pc2_face_x_L = f2L_x0 + hp    # pitch-change newel at F2 start, +X face
+        pc2_face_x_R = f2R_x0 - hp    # pitch-change newel at F3 start, -X face
 
-        def _trim_x(x0, z0, x1, z1, face, clamp=True):
-            dx = x1 - x0
-            if abs(dx) < 1e-9:
-                return x0, z0
-            t = (face - x0) / dx
-            if clamp:
-                t = max(0.0, min(1.0, t))
-            return x0 + t * dx, z0 + t * (z1 - z0)
+        # ══ Flight 2 (left upper, -X) ══
+        # Inner side (y=corner_y, fronting the landing well): always balustrade
+        f2L_x0_ic, f2L_z0_ic = _clip_x(f2L_x0, f2_z0, f2L_x1, f2_z1, c_face_x_L)
+        f2L_x1_ic, f2L_z1_ic = _clip_x(f2L_x0, f2_z0, f2L_x1_fl, f2L_z1_fl, top_face_x_L)
+        f2L_x1_hr, f2L_z1_hr = _clip_x(f2L_x0, f2_z0, f2L_x1, f2_z1, top_face_x_L)
+        meshes.append(_stringer_flight_x(corner_y, f2L_x0_ic, f2L_z0_ic,
+                                         f2L_x1_ic, f2L_z1_ic,
+                                         name="Flight 2 Inner Stringer"))
+        meshes.append(_handrail_flight_x(corner_y, f2L_x0_ic, f2L_z0_ic,
+                                         f2L_x1_hr, f2L_z1_hr,
+                                         name="Flight 2 Inner Handrail", **hr_kw))
+        meshes.append(_baserail_flight_x(corner_y, f2L_x0_ic, f2L_z0_ic,
+                                         f2L_x1_ic, f2L_z1_ic,
+                                         name="Flight 2 Inner Baserail", **br_kw))
+        meshes.extend(_spindles_flight_x(corner_y, f2L_x0_ic, f2L_z0_ic,
+                                         f2L_x1_ic, f2L_z1_ic,
+                                         name_prefix="Flight 2 Inner Spindle", **sp_kw))
 
-        # F2L inner (y=corner_y) — balustrade moved here from outer side
-        f2L_x0_ic, f2L_z0_ic = _trim_x(f2L_x0, f2_z0, f2L_x1, f2_z1, c_face_x_L)
-        f2L_x1_ic, f2L_z1_ic = _trim_x(f2L_x0, f2_z0, f2L_x1_fl, f2L_z1_fl, top_face_x_L)
-        f2L_x1_hr, f2L_z1_hr = _trim_x(f2L_x0, f2_z0, f2L_x1,    f2_z1,     top_face_x_L)
+        # Outer side (y=outer_corner_y): follows left_condition
         if render_left:
-            meshes.append(_stringer_flight_x(corner_y, f2L_x0_ic, f2L_z0_ic, f2L_x1_ic, f2L_z1_ic))
-            meshes.append(_handrail_flight_x(corner_y, f2L_x0_ic, f2L_z0_ic, f2L_x1_hr, f2L_z1_hr, **hr_kw))
-            meshes.append(_baserail_flight_x(corner_y, f2L_x0_ic, f2L_z0_ic, f2L_x1_ic, f2L_z1_ic, **br_kw))
-            meshes.extend(_spindles_flight_x(corner_y, f2L_x0_ic, f2L_z0_ic, f2L_x1_ic, f2L_z1_ic, **sp_kw))
+            f2L_x0_oc, f2L_z0_oc = _clip_x(f2L_x0, f2_z0, f2L_x1, f2_z1, pc2_face_x_L)
+            f2L_x1_oc, f2L_z1_oc = _clip_x(f2L_x0, f2_z0, f2L_x1, f2_z1, top_face_x_L - 2 * hp)
+            meshes.append(_stringer_flight_x(outer_corner_y, f2L_x0_oc, f2L_z0_oc,
+                                             f2L_x1_oc, f2L_z1_oc,
+                                             name="Flight 2 Outer Stringer"))
+            meshes.append(_handrail_flight_x(outer_corner_y, f2L_x0_oc, f2L_z0_oc,
+                                             f2L_x1_oc, f2L_z1_oc,
+                                             name="Flight 2 Outer Handrail", **hr_kw))
+            meshes.append(_baserail_flight_x(outer_corner_y, f2L_x0_oc, f2L_z0_oc,
+                                             f2L_x1_oc, f2L_z1_oc,
+                                             name="Flight 2 Outer Baserail", **br_kw))
+            meshes.extend(_spindles_flight_x(outer_corner_y, f2L_x0_oc, f2L_z0_oc,
+                                             f2L_x1_oc, f2L_z1_oc,
+                                             name_prefix="Flight 2 Outer Spindle", **sp_kw))
+        else:
+            # Wall stringer: extends back to landing elevation for clean join
+            dx_L = f2L_x1 - f2L_x0
+            dz_L = f2_z1 - f2_z0
+            f2L_x0_ext = f2L_x0 + (z_ext - f2_z0) * dx_L / dz_L if abs(dz_L) > 1e-9 else f2L_x0
+            meshes.append(_stringer_flight_x_notched(outer_corner_y, f2L_x0_ext, z_ext,
+                                                     f2L_x1_fl, f2L_z1_fl, ftf,
+                                                     thresh_back_L, tread_t,
+                                                     name="Flight 2 Outer Stringer"))
 
-        # F2L outer (y=outer_corner_y) — wall stringer, starts at Y-stringer face for clean join
-        meshes.append(_stringer_flight_x_notched(outer_corner_y, -st2, z_ext,
-                                                 f2L_x1_fl, f2L_z1_fl, ftf, thresh_back_L, tread_t))
+        # ══ Flight 3 (right upper, +X, mirror of Flight 2) ══
+        # Inner side (y=corner_y): always balustrade
+        f2R_x0_ic, f2R_z0_ic = _clip_x(f2R_x0, f2_z0, f2R_x1, f2_z1, c_face_x_R)
+        f2R_x1_ic, f2R_z1_ic = _clip_x(f2R_x0, f2_z0, f2R_x1_fl, f2R_z1_fl, top_face_x_R)
+        f2R_x1_hr, f2R_z1_hr = _clip_x(f2R_x0, f2_z0, f2R_x1, f2_z1, top_face_x_R)
+        meshes.append(_stringer_flight_x(corner_y, f2R_x0_ic, f2R_z0_ic,
+                                         f2R_x1_ic, f2R_z1_ic,
+                                         name="Flight 3 Inner Stringer"))
+        meshes.append(_handrail_flight_x(corner_y, f2R_x0_ic, f2R_z0_ic,
+                                         f2R_x1_hr, f2R_z1_hr,
+                                         name="Flight 3 Inner Handrail", **hr_kw))
+        meshes.append(_baserail_flight_x(corner_y, f2R_x0_ic, f2R_z0_ic,
+                                         f2R_x1_ic, f2R_z1_ic,
+                                         name="Flight 3 Inner Baserail", **br_kw))
+        meshes.extend(_spindles_flight_x(corner_y, f2R_x0_ic, f2R_z0_ic,
+                                         f2R_x1_ic, f2R_z1_ic,
+                                         name_prefix="Flight 3 Inner Spindle", **sp_kw))
 
-        # F2R outer (y=outer_corner_y) — notched wall stringer from Y-stringer face for clean join
-        meshes.append(_stringer_flight_x_notched(outer_corner_y, width + st2, z_ext,
-                                                 f2R_x1_fl, f2R_z1_fl, ftf, thresh_back_R, tread_t))
+        # Outer side (y=outer_corner_y): follows right_condition
         if render_right:
-            pc2_face_x_R  = f2R_x0 - hp          # pitch-change newel -X face
-            out_top_x_R   = thresh_front_R + hp   # top newel +X face
-            f2R_x0_oc, f2R_z0_oc = _trim_x(f2R_x0, f2_z0, f2R_x1, f2_z1, pc2_face_x_R)
-            f2R_x1_oc, f2R_z1_oc = _trim_x(f2R_x0, f2_z0, f2R_x1, f2_z1, out_top_x_R)
-            meshes.append(_handrail_flight_x(outer_corner_y, f2R_x0_oc, f2R_z0_oc, f2R_x1_oc, f2R_z1_oc, **hr_kw))
-            meshes.append(_baserail_flight_x(outer_corner_y, f2R_x0_oc, f2R_z0_oc, f2R_x1_oc, f2R_z1_oc, **br_kw))
-            meshes.extend(_spindles_flight_x(outer_corner_y, f2R_x0_oc, f2R_z0_oc, f2R_x1_oc, f2R_z1_oc, **sp_kw))
+            f2R_x0_oc, f2R_z0_oc = _clip_x(f2R_x0, f2_z0, f2R_x1, f2_z1, pc2_face_x_R)
+            f2R_x1_oc, f2R_z1_oc = _clip_x(f2R_x0, f2_z0, f2R_x1, f2_z1, top_face_x_R + 2 * hp)
+            meshes.append(_stringer_flight_x(outer_corner_y, f2R_x0_oc, f2R_z0_oc,
+                                             f2R_x1_oc, f2R_z1_oc,
+                                             name="Flight 3 Outer Stringer"))
+            meshes.append(_handrail_flight_x(outer_corner_y, f2R_x0_oc, f2R_z0_oc,
+                                             f2R_x1_oc, f2R_z1_oc,
+                                             name="Flight 3 Outer Handrail", **hr_kw))
+            meshes.append(_baserail_flight_x(outer_corner_y, f2R_x0_oc, f2R_z0_oc,
+                                             f2R_x1_oc, f2R_z1_oc,
+                                             name="Flight 3 Outer Baserail", **br_kw))
+            meshes.extend(_spindles_flight_x(outer_corner_y, f2R_x0_oc, f2R_z0_oc,
+                                             f2R_x1_oc, f2R_z1_oc,
+                                             name_prefix="Flight 3 Outer Spindle", **sp_kw))
+        else:
+            dx_R = f2R_x1 - f2R_x0
+            dz_R = f2_z1 - f2_z0
+            f2R_x0_ext = f2R_x0 + (z_ext - f2_z0) * dx_R / dz_R if abs(dz_R) > 1e-9 else f2R_x0
+            meshes.append(_stringer_flight_x_notched(outer_corner_y, f2R_x0_ext, z_ext,
+                                                     f2R_x1_fl, f2R_z1_fl, ftf,
+                                                     thresh_back_R, tread_t,
+                                                     name="Flight 3 Outer Stringer"))
+
+    # ── Landing back-edge balustrade ──────────────────────────────────────
+    # Horizontal balustrade along the landing back edge (y=outer_corner_y)
+    # between the two upper flights' outer stringers.  Rendered per side
+    # according to the corresponding condition.
+    if render_left:
+        meshes.append(_handrail_landing_x(outer_corner_y, -hp, 0 + hp, landing_z_base,
+                                          name="Landing Handrail Left", **hr_kw))
+        meshes.append(_baserail_landing_x(outer_corner_y, -hp, 0 + hp, landing_z_base,
+                                          name="Landing Baserail Left", **br_kw))
+        meshes.extend(_spindles_landing_x(outer_corner_y, -hp, 0 + hp, landing_z_base,
+                                          name_prefix="Landing Spindle Left", **sp_kw))
+    if render_right:
+        meshes.append(_handrail_landing_x(outer_corner_y, width - hp, width + hp, landing_z_base,
+                                          name="Landing Handrail Right", **hr_kw))
+        meshes.append(_baserail_landing_x(outer_corner_y, width - hp, width + hp, landing_z_base,
+                                          name="Landing Baserail Right", **br_kw))
+        meshes.extend(_spindles_landing_x(outer_corner_y, width - hp, width + hp, landing_z_base,
+                                          name_prefix="Landing Spindle Right", **sp_kw))
 
     # ── Newel posts ───────────────────────────────────────────────────────
-    NEWEL_CAP = 150.0
-    hr_rise = p["handrail_rise"]
-    nzs_hr = nzs
-
     # Bottom posts (foot of F1)
     if flight1_treads > 0:
-        hr_bot = rise + nzs_hr + hr_rise
+        hr_bot = rise + nzs + hr_rise
         bot_h = hr_bot + NEWEL_CAP
         if render_left:
-            meshes.append(_box_mesh(0,     bottom_post_y, bot_h / 2, ns, ns, bot_h, "#8B7355"))
+            meshes.append(_box_mesh(0, bottom_post_y, bot_h / 2, ns, ns, bot_h, "#8B7355",
+                                    name="Left Bottom Newel", ifc_type="newel"))
         if render_right:
-            meshes.append(_box_mesh(width, bottom_post_y, bot_h / 2, ns, ns, bot_h, "#8B7355"))
+            meshes.append(_box_mesh(width, bottom_post_y, bot_h / 2, ns, ns, bot_h, "#8B7355",
+                                    name="Right Bottom Newel", ifc_type="newel"))
 
-    # Pitch-change posts at top of F1 (= start of landing)
-    f1_y1_val = float(flight1_treads * going)
-    hr_pc1 = (flight1_treads + 1) * rise + nzs_hr + hr_rise
+    # Pitch-change posts at top of F1 / front corners of landing
+    hr_pc1 = (flight1_treads + 1) * rise + nzs + hr_rise
     pc1_h = hr_pc1 + NEWEL_CAP
     if render_left:
-        meshes.append(_box_mesh(0,     f1_y1_val, pc1_h / 2, ns, ns, pc1_h, "#8B7355"))
+        meshes.append(_box_mesh(0, corner_y, pc1_h / 2, ns, ns, pc1_h, "#8B7355",
+                                name="Left Pitch-Change Newel", ifc_type="newel"))
     if render_right:
-        meshes.append(_box_mesh(width, f1_y1_val, pc1_h / 2, ns, ns, pc1_h, "#8B7355"))
+        meshes.append(_box_mesh(width, corner_y, pc1_h / 2, ns, ns, pc1_h, "#8B7355",
+                                name="Right Pitch-Change Newel", ifc_type="newel"))
 
-    # Outer corner posts at (0, outer_corner_y) and (width, outer_corner_y)
-    oc_hr = max(hr_pc1, flight2_start_riser * rise + nzs_hr + hr_rise)
+    # Inner corner posts — always present (they anchor the inner balustrades
+    # of F2 and F3 which are unconditional)
+    hr_inner = max((flight1_treads + 1) * rise, flight2_start_riser * rise) + nzs + hr_rise
+    inner_h = hr_inner + NEWEL_CAP
+    meshes.append(_box_mesh(0, corner_y, inner_h / 2, ns, ns, inner_h, "#8B7355",
+                            name="Flight 2 Inner Corner Newel", ifc_type="newel"))
+    meshes.append(_box_mesh(width, corner_y, inner_h / 2, ns, ns, inner_h, "#8B7355",
+                            name="Flight 3 Inner Corner Newel", ifc_type="newel"))
+
+    # Outer corner posts at landing back corners
+    oc_hr = max(hr_pc1, flight2_start_riser * rise + nzs + hr_rise)
     oc_h = oc_hr + NEWEL_CAP
     if render_left:
-        meshes.append(_box_mesh(0,     outer_corner_y, oc_h / 2, ns, ns, oc_h, "#8B7355"))
+        meshes.append(_box_mesh(0, outer_corner_y, oc_h / 2, ns, ns, oc_h, "#8B7355",
+                                name="Left Outer Corner Newel", ifc_type="newel"))
     if render_right:
-        meshes.append(_box_mesh(width, outer_corner_y, oc_h / 2, ns, ns, oc_h, "#8B7355"))
+        meshes.append(_box_mesh(width, outer_corner_y, oc_h / 2, ns, ns, oc_h, "#8B7355",
+                                name="Right Outer Corner Newel", ifc_type="newel"))
 
-    # Pitch-change posts at departure starts (on outer_corner_y line)
-    hr_pc2 = flight2_start_riser * rise + nzs_hr + hr_rise
+    # Pitch-change posts at upper flight starts (on outer edge)
+    hr_pc2 = flight2_start_riser * rise + nzs + hr_rise
     pc2_h = hr_pc2 + NEWEL_CAP
-    if render_left:
-        meshes.append(_box_mesh(f2L_x0, outer_corner_y, pc2_h / 2, ns, ns, pc2_h, "#8B7355"))
-    if render_right:
-        meshes.append(_box_mesh(f2R_x0, outer_corner_y, pc2_h / 2, ns, ns, pc2_h, "#8B7355"))
+    if render_left and flight2_treads > 0:
+        meshes.append(_box_mesh(f2L_x0, outer_corner_y, pc2_h / 2, ns, ns, pc2_h, "#8B7355",
+                                name="Flight 2 Outer Pitch-Change Newel", ifc_type="newel"))
+    if render_right and flight2_treads > 0:
+        meshes.append(_box_mesh(f2R_x0, outer_corner_y, pc2_h / 2, ns, ns, pc2_h, "#8B7355",
+                                name="Flight 3 Outer Pitch-Change Newel", ifc_type="newel"))
 
-    # Top posts (end of departure flights)
+    # Top posts at end of each upper flight
     if flight2_treads > 0:
-        pitch_top = (flight2_start_riser + flight2_treads) * rise + nzs_hr
+        pitch_top = (flight2_start_riser + flight2_treads) * rise + nzs
         newel_bot = pitch_top - 400.0
         newel_top_z = pitch_top + hr_rise + NEWEL_CAP
         top_h = newel_top_z - newel_bot
         top_zc = (newel_bot + newel_top_z) / 2
-        # Inner top posts (always)
-        meshes.append(_box_mesh(thresh_front_L, corner_y,       top_zc, ns, ns, top_h, "#8B7355"))
-        meshes.append(_box_mesh(thresh_front_R, corner_y,       top_zc, ns, ns, top_h, "#8B7355"))
+        # Inner top posts (always — anchor inner balustrades)
+        meshes.append(_box_mesh(thresh_front_L, corner_y, top_zc, ns, ns, top_h, "#8B7355",
+                                name="Flight 2 Inner Top Newel", ifc_type="newel"))
+        meshes.append(_box_mesh(thresh_front_R, corner_y, top_zc, ns, ns, top_h, "#8B7355",
+                                name="Flight 3 Inner Top Newel", ifc_type="newel"))
         # Outer top posts
         if render_left:
-            meshes.append(_box_mesh(thresh_front_L, outer_corner_y, top_zc, ns, ns, top_h, "#8B7355"))
+            meshes.append(_box_mesh(thresh_front_L, outer_corner_y, top_zc, ns, ns, top_h, "#8B7355",
+                                    name="Flight 2 Outer Top Newel", ifc_type="newel"))
         if render_right:
-            meshes.append(_box_mesh(thresh_front_R, outer_corner_y, top_zc, ns, ns, top_h, "#8B7355"))
+            meshes.append(_box_mesh(thresh_front_R, outer_corner_y, top_zc, ns, ns, top_h, "#8B7355",
+                                    name="Flight 3 Outer Top Newel", ifc_type="newel"))
 
     return meshes
 
