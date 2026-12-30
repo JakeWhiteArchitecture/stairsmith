@@ -86,7 +86,11 @@ def _parse(params):
     p["half_landing"] = bool(params.get("half_landing", False)) or p["staircase_type"] == "half_landing"
     p["left_condition"] = params.get("left_condition", "balustrade")
     p["right_condition"] = params.get("right_condition", "wall")
-    p["rear_condition"] = params.get("rear_condition", "balustrade")
+    # front_condition is the preferred name; rear_condition kept as alias
+    # for backward compatibility.
+    p["front_condition"] = params.get("front_condition",
+                                      params.get("rear_condition", "balustrade"))
+    p["rear_condition"] = p["front_condition"]
     # Clamp centre-to-centre so there is always a 50mm clear gap between the
     # inner faces of the two corner newels, whatever the newel size. With a wall
     # on the inner side the gap must take a 100mm wall between the flights.

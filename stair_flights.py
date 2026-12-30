@@ -863,7 +863,7 @@ def _preview_y_shaped(p):
     edge and Flight 3 going +X from the right edge. Always a flat landing;
     no winders. Three independent balustrade zones, viewed from the bottom
     tread: left_condition governs F1-left + F2-inner; right_condition governs
-    F1-right + F3-inner; rear_condition governs F2-outer + landing rear +
+    F1-right + F3-inner; front_condition governs F2-outer + landing rear +
     F3-outer (the full back edge at y=outer_corner_y).
 
     The landing overhangs F1's top riser by the nosing depth (landing front
@@ -886,7 +886,7 @@ def _preview_y_shaped(p):
 
     render_left = p["left_condition"] == "balustrade"
     render_right = p["right_condition"] == "balustrade"
-    render_rear = p.get("rear_condition", "balustrade") == "balustrade"
+    render_front = p.get("front_condition", p.get("rear_condition", "balustrade")) == "balustrade"
 
     # ── Flight distribution ───────────────────────────────────────────────
     straight_treads = num_treads - 1
@@ -1114,7 +1114,7 @@ def _preview_y_shaped(p):
 
         # Outer side (y=outer_corner_y): rear_condition zone
         # Stringers stop at outer corner newel faces — no overlapping joints
-        if render_rear:
+        if render_front:
             f2L_x0_oc, f2L_z0_oc = _clip_x(f2L_x0, f2_z0, f2L_x1, f2_z1, oc_face_x_L)
             f2L_x1_oc, f2L_z1_oc = _clip_x(f2L_x0, f2_z0, f2L_x1, f2_z1, top_face_x_L - 2 * hp)
             meshes.append(_stringer_flight_x(outer_corner_y, f2L_x0_oc, f2L_z0_oc,
@@ -1165,7 +1165,7 @@ def _preview_y_shaped(p):
                                                      name="Flight 3 Inner Stringer"))
 
         # Outer side (y=outer_corner_y): rear_condition zone
-        if render_rear:
+        if render_front:
             f2R_x0_oc, f2R_z0_oc = _clip_x(f2R_x0, f2_z0, f2R_x1, f2_z1, oc_face_x_R)
             f2R_x1_oc, f2R_z1_oc = _clip_x(f2R_x0, f2_z0, f2R_x1, f2_z1, top_face_x_R + 2 * hp)
             meshes.append(_stringer_flight_x(outer_corner_y, f2R_x0_oc, f2R_z0_oc,
@@ -1195,7 +1195,7 @@ def _preview_y_shaped(p):
     # Spans between outer corner newel faces. The landing rear stringer is
     # the master: it extends to the newel centres (x=0 and x=width), and the
     # F2/F3 outer stringers stop at its ends (at the newel faces).
-    if render_rear:
+    if render_front:
         rear_x0 = hp            # right face of left outer corner newel
         rear_x1 = width - hp    # left face of right outer corner newel
         meshes.append(_stringer_landing_x(outer_corner_y, rear_x0, rear_x1, landing_z_base,
@@ -1270,7 +1270,7 @@ def _preview_y_shaped(p):
     oc_hr = max((flight1_treads + 1) * rise + nzs + hr_rise,
                 flight2_start_riser * rise + nzs + hr_rise)
     oc_h = oc_hr + NEWEL_CAP
-    if render_rear:
+    if render_front:
         meshes.append(_box_mesh(0, outer_corner_y, oc_h / 2, ns, ns, oc_h, "#8B7355",
                                 name="Left Outer Corner Newel", ifc_type="newel"))
         meshes.append(_box_mesh(width, outer_corner_y, oc_h / 2, ns, ns, oc_h, "#8B7355",
@@ -1305,7 +1305,7 @@ def _preview_y_shaped(p):
             meshes.append(_box_mesh(thresh_front_R, landing_y, top_zc, ns, ns, top_h, "#8B7355",
                                     name="Flight 3 Inner Top Newel", ifc_type="newel"))
         # Outer top posts — rear zone
-        if render_rear:
+        if render_front:
             meshes.append(_box_mesh(thresh_front_L, outer_corner_y, top_zc, ns, ns, top_h, "#8B7355",
                                     name="Flight 2 Outer Top Newel", ifc_type="newel"))
             meshes.append(_box_mesh(thresh_front_R, outer_corner_y, top_zc, ns, ns, top_h, "#8B7355",
@@ -1322,12 +1322,12 @@ def _preview_inverted_y(p):
     then a single upper flight (Flight 2) heads up in +Y from the landing's
     back edge. Always a flat landing; no winders.
 
-    Three independent balustrade zones:
-      left_condition  — F1L front edge (y=landing_y) + F2 left edge (x=0)
-      right_condition — F1R front edge (y=landing_y) + F2 right edge (x=width)
-      rear_condition  — F1L back edge + F1R back edge (y=outer_corner_y)
-    The landing front edge (inner well between F1L and F1R) always carries a
-    balustrade."""
+    Three independent balustrade zones, viewed from the front (the lower
+    flight entry side):
+      left_condition  — F1L back edge (y=outer_corner_y) + F2 left edge (x=0)
+      right_condition — F1R back edge (y=outer_corner_y) + F2 right edge (x=width)
+      front_condition — F1L front edge + landing front edge + F1R front edge
+                        (all at y=landing_y)"""
     meshes = []
     width = p["stair_width"] - STRINGER_THICKNESS
     going = p["going"]
@@ -1345,7 +1345,7 @@ def _preview_inverted_y(p):
 
     render_left = p["left_condition"] == "balustrade"
     render_right = p["right_condition"] == "balustrade"
-    render_rear = p.get("rear_condition", "balustrade") == "balustrade"
+    render_front = p.get("front_condition", p.get("rear_condition", "balustrade")) == "balustrade"
 
     # ── Flight distribution ───────────────────────────────────────────────
     # F1L and F1R are mirrored alternatives (like F2/F3 in the regular Y).
@@ -1509,8 +1509,8 @@ def _preview_inverted_y(p):
         f1L_x1_t, f1L_z1_t = _clip_x(f1L_x0, f1L_z0, f1L_x1, f1L_z1, top_face_x)
         f1L_x0_s, f1L_z0_s = _clip_x(f1L_x0, f1L_z0, f1L_x1, f1L_z1, bot_face_x)
 
-        # Front edge (y=landing_y): left_condition zone
-        if render_left:
+        # Front edge (y=landing_y): front_condition zone
+        if render_front:
             meshes.append(_stringer_flight_x(landing_y, f1L_x0_s, f1L_z0_s,
                                              f1L_x1_t, f1L_z1_t,
                                              name="Flight 1L Front Stringer"))
@@ -1530,8 +1530,8 @@ def _preview_inverted_y(p):
                                              f1L_x1, f1L_z1,
                                              name="Flight 1L Front Stringer"))
 
-        # Back edge (y=outer_corner_y): rear_condition zone
-        if render_rear:
+        # Back edge (y=outer_corner_y): left_condition zone
+        if render_left:
             meshes.append(_stringer_flight_x(outer_corner_y, f1L_x0_s, f1L_z0_s,
                                              f1L_x1_t, f1L_z1_t,
                                              name="Flight 1L Back Stringer"))
@@ -1570,8 +1570,8 @@ def _preview_inverted_y(p):
         f1R_x1_t, f1R_z1_t = _clip_x(f1R_x0, f1R_z0, f1R_x1, f1R_z1, top_face_x)
         f1R_x0_s, f1R_z0_s = _clip_x(f1R_x0, f1R_z0, f1R_x1, f1R_z1, bot_face_x)
 
-        # Front edge (y=landing_y): right_condition zone
-        if render_right:
+        # Front edge (y=landing_y): front_condition zone
+        if render_front:
             meshes.append(_stringer_flight_x(landing_y, f1R_x0_s, f1R_z0_s,
                                              f1R_x1_t, f1R_z1_t,
                                              name="Flight 1R Front Stringer"))
@@ -1591,8 +1591,8 @@ def _preview_inverted_y(p):
                                              f1R_x1, f1R_z1,
                                              name="Flight 1R Front Stringer"))
 
-        # Back edge (y=outer_corner_y): rear_condition zone
-        if render_rear:
+        # Back edge (y=outer_corner_y): right_condition zone
+        if render_right:
             meshes.append(_stringer_flight_x(outer_corner_y, f1R_x0_s, f1R_z0_s,
                                              f1R_x1_t, f1R_z1_t,
                                              name="Flight 1R Back Stringer"))
@@ -1682,19 +1682,25 @@ def _preview_inverted_y(p):
                                                      name="Flight 2 Right Stringer"))
 
     # ══════════════════════════════════════════════════════════════════
-    # Landing front edge (inner well between F1L and F1R) — always balustrade
+    # Landing front edge (between F1L and F1R) — front_condition zone
     # ══════════════════════════════════════════════════════════════════
     # Horizontal balustrade along y=landing_y, from x=0 to x=width.
-    well_x0 = hp
-    well_x1 = width - hp
-    meshes.append(_stringer_landing_x(landing_y, well_x0, well_x1, landing_z_base,
-                                      name="Landing Well Stringer"))
-    meshes.append(_handrail_landing_x(landing_y, well_x0, well_x1, landing_z_base,
-                                      name="Landing Well Handrail", **hr_kw))
-    meshes.append(_baserail_landing_x(landing_y, well_x0, well_x1, landing_z_base,
-                                      name="Landing Well Baserail", **br_kw))
-    meshes.extend(_spindles_landing_x(landing_y, well_x0, well_x1, landing_z_base,
-                                      name_prefix="Landing Well Spindle", **sp_kw))
+    if render_front:
+        well_x0 = hp
+        well_x1 = width - hp
+        meshes.append(_stringer_landing_x(landing_y, well_x0, well_x1, landing_z_base,
+                                          name="Landing Front Stringer"))
+        meshes.append(_handrail_landing_x(landing_y, well_x0, well_x1, landing_z_base,
+                                          name="Landing Front Handrail", **hr_kw))
+        meshes.append(_baserail_landing_x(landing_y, well_x0, well_x1, landing_z_base,
+                                          name="Landing Front Baserail", **br_kw))
+        meshes.extend(_spindles_landing_x(landing_y, well_x0, well_x1, landing_z_base,
+                                          name_prefix="Landing Front Spindle", **sp_kw))
+    else:
+        well_x0 = hp
+        well_x1 = width - hp
+        meshes.append(_stringer_landing_x(landing_y, well_x0, well_x1, landing_z_base,
+                                          name="Landing Front Stringer"))
 
     # ══════════════════════════════════════════════════════════════════
     # Newel posts
@@ -1706,16 +1712,16 @@ def _preview_inverted_y(p):
         bot_h = hr_bot + NEWEL_CAP
         bot_post_x_L = f1L_x_start - nosing
         bot_post_x_R = f1R_x_start + nosing
-        if render_left:
+        if render_front:
             meshes.append(_box_mesh(bot_post_x_L, landing_y, bot_h / 2, ns, ns, bot_h,
                                     "#8B7355", name="F1L Front Bottom Newel", ifc_type="newel"))
-        if render_rear:
+        if render_left:
             meshes.append(_box_mesh(bot_post_x_L, outer_corner_y, bot_h / 2, ns, ns, bot_h,
                                     "#8B7355", name="F1L Back Bottom Newel", ifc_type="newel"))
-        if render_right:
+        if render_front:
             meshes.append(_box_mesh(bot_post_x_R, landing_y, bot_h / 2, ns, ns, bot_h,
                                     "#8B7355", name="F1R Front Bottom Newel", ifc_type="newel"))
-        if render_rear:
+        if render_right:
             meshes.append(_box_mesh(bot_post_x_R, outer_corner_y, bot_h / 2, ns, ns, bot_h,
                                     "#8B7355", name="F1R Back Bottom Newel", ifc_type="newel"))
 
@@ -1724,11 +1730,12 @@ def _preview_inverted_y(p):
     hr_inner = max(landing_z_base, flight2_start_riser * rise) + nzs + hr_rise
     inner_h = hr_inner + NEWEL_CAP
 
-    # Front inner corners (at landing_y) — anchor the well balustrade and F1L/F1R
-    meshes.append(_box_mesh(0.0, landing_y, inner_h / 2, ns, ns, inner_h, "#8B7355",
-                            name="Left Front Inner Newel", ifc_type="newel"))
-    meshes.append(_box_mesh(float(width), landing_y, inner_h / 2, ns, ns, inner_h, "#8B7355",
-                            name="Right Front Inner Newel", ifc_type="newel"))
+    # Front inner corners (at landing_y) — anchor the front balustrade
+    if render_front:
+        meshes.append(_box_mesh(0.0, landing_y, inner_h / 2, ns, ns, inner_h, "#8B7355",
+                                name="Left Front Inner Newel", ifc_type="newel"))
+        meshes.append(_box_mesh(float(width), landing_y, inner_h / 2, ns, ns, inner_h, "#8B7355",
+                                name="Right Front Inner Newel", ifc_type="newel"))
 
     # Back inner corners (at outer_corner_y) — anchor F2 balustrade and F1L/F1R back edges
     if render_left:
