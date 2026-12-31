@@ -474,6 +474,58 @@
             color: #e94560;
         }
 
+        #more-types-btn {
+            display: block;
+            width: 80%;
+            margin: 4px auto 4px;
+            padding: 10px 0;
+            font-size: 14px;
+            font-weight: 600;
+            letter-spacing: 0.03em;
+            border: 2px solid #555;
+            border-radius: 8px;
+            background: #1a1a2e;
+            color: #aaa;
+            cursor: pointer;
+            transition: background 0.15s, border-color 0.15s, color 0.15s;
+        }
+        #more-types-btn.active {
+            background: #e94560;
+            border-color: #e94560;
+            color: #fff;
+        }
+        #more-types-btn:hover:not(.active) {
+            border-color: #e94560;
+            color: #e94560;
+        }
+        #more-types-row {
+            width: 80%;
+            margin: 6px auto 4px;
+        }
+        .ytype-btn {
+            display: block;
+            width: 100%;
+            margin: 6px 0;
+            padding: 10px 0;
+            font-size: 14px;
+            font-weight: 600;
+            border: 2px solid #555;
+            border-radius: 8px;
+            background: #1a1a2e;
+            color: #aaa;
+            cursor: pointer;
+            transition: background 0.15s, border-color 0.15s, color 0.15s;
+        }
+        .ytype-btn.active {
+            background: #e94560;
+            border-color: #e94560;
+            color: #fff;
+        }
+        .ytype-btn:hover:not(.active) {
+            border-color: #e94560;
+            color: #e94560;
+        }
+
         .turn-disabled {
             opacity: 0.4;
             pointer-events: none;
@@ -1511,14 +1563,23 @@
                     <option value="single_winder">Single Winder (L-shape)</option>
                     <option value="double_winder">Double Winder (U-shape)</option>
                     <option value="half_landing">Half-Landing (U-shape)</option>
-                    <!-- Y-shaped Stair hidden pending further development -->
-                    <!-- <option value="y_shaped">Y-shaped Stair</option> -->
+                    <option value="y_shaped">Y-shaped Stair</option>
+                    <option value="inverted_y">Inverted-Y Stair</option>
                 </select>
             </div>
             <div id="mirror-toggle-row">
                 <button id="mirror-btn" data-act="mirrorToggle">
                     &#8596; Mirror Staircase
                 </button>
+            </div>
+            <div id="more-types-toggle-row">
+                <button id="more-types-btn" data-act="toggleMoreTypes">
+                    More stair types &#9662;
+                </button>
+            </div>
+            <div id="more-types-row" style="display:none;">
+                <button class="ytype-btn" data-act="selectYType" data-type="y_shaped">Y-shaped Stair</button>
+                <button class="ytype-btn" data-act="selectYType" data-type="inverted_y">Inverted-Y Stair</button>
             </div>
         </div>
 
