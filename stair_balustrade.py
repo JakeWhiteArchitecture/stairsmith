@@ -573,36 +573,14 @@ def _spindles_landing_x(y_pos, x_start, x_end, z, name_prefix="Landing Spindle",
     return meshes
 
 
-def _cap_top_edge(a_run, a_z, b_run, b_z, ftf):
-    """Top-edge points from (a_run, a_z) to (b_run, b_z), never above *ftf*.
-
-    The pitch line is followed while it sits below ftf; where it would rise
-    above ftf the edge turns horizontal at ftf via the crossing point.  A
-    plain min() clamp on the end point instead drags that point below the
-    pitch line, so the top edge cuts through the notch's vertical edge and
-    the profile self-intersects.
-    """
-    if a_z <= ftf and b_z <= ftf:
-        return [[a_run, a_z], [b_run, b_z]]
-    if abs(b_z - a_z) < 1e-9:
-        return [[a_run, min(a_z, ftf)], [b_run, min(b_z, ftf)]]
-    t = (ftf - a_z) / (b_z - a_z)
-    if 0.0 < t < 1.0:
-        run_cross = a_run + t * (b_run - a_run)
-        if a_z > ftf:
-            return [[a_run, ftf], [run_cross, ftf], [b_run, min(b_z, ftf)]]
-        return [[a_run, a_z], [run_cross, ftf], [b_run, ftf]]
-    return [[a_run, min(a_z, ftf)], [b_run, min(b_z, ftf)]]
-
-
 def _stringer_flight_y_notched(x_pos, y_start, z_start, y_end, z_end, ftf, y_back, tread_t,
                                name="Stringer", ifc_type="stringer", clip_z_min=None):
     """Pitched stringer along Y with a notch at the top for landing threshold.
 
-    The stringer bottom continues at pitch to y_end (riser back face), then a
-    vertical cut rises to ftf - tread_t (threshold underside).  The overrun
-    extends to y_back; its top follows the pitch line but never protrudes
-    above ftf (see _cap_top_edge).
+    The stringer bottom continues at pitch to y_end (riser rear face), then
+    a vertical cut rises to ftf - tread_t (threshold underside).  The overrun
+    extends to y_back; its top follows the pitch line up to an apex at
+    y_back (above ftf).
 
     If *clip_z_min* is set the profile is clipped so nothing extends below
     that Z value (e.g. ground-floor level = 0).
@@ -616,13 +594,14 @@ def _stringer_flight_y_notched(x_pos, y_start, z_start, y_end, z_end, ftf, y_bac
     z_back_top = z_end + off + slope * (y_back - y_end)
     profile = [
         [y_start, z_start - drop],      # 0  bottom at start
-        [y_end,   z_end - drop],         # 1  bottom at riser back
+        [y_end,   z_end - drop],         # 1  bottom at riser rear face
         [y_end,   overrun_bot],          # 2  vertical cut to threshold underside
         [y_back,  overrun_bot],          # 3  horizontal to threshold back
     ]
-    # Top edge from y_back back to y_start, capped at ftf via the pitch-line
-    # crossing so the profile stays simple.
-    profile += _cap_top_edge(y_back, z_back_top, y_start, z_start + off, ftf)
+    profile += [
+        [y_back,  z_back_top],          # 4  up to pitch-line apex at threshold back
+        [y_start, z_start + off],       # 5  pitch line back to start
+    ]
     if clip_z_min is not None:
         clipped = []
         n = len(profile)
@@ -656,8 +635,7 @@ def _stringer_flight_x_notched(y_pos, x_start, z_start, x_end, z_end, ftf, x_bac
                                name="Stringer", ifc_type="stringer", clip_z_min=None):
     """Pitched stringer along X with a notch at the top for landing threshold.
 
-    The top edge follows the pitch line but never protrudes above ftf (see
-    _cap_top_edge).
+    The top edge follows the pitch line up to an apex at x_back (above ftf).
 
     If *clip_z_min* is set the profile is clipped so nothing extends below
     that Z value (e.g. ground-floor level = 0).
@@ -674,7 +652,10 @@ def _stringer_flight_x_notched(y_pos, x_start, z_start, x_end, z_end, ftf, x_bac
         [x_end,   overrun_bot],
         [x_back,  overrun_bot],
     ]
-    profile += _cap_top_edge(x_back, z_back_top, x_start, z_start + off, ftf)
+    profile += [
+        [x_back,  z_back_top],
+        [x_start, z_start + off],
+    ]
     if clip_z_min is not None:
         clipped = []
         n = len(profile)

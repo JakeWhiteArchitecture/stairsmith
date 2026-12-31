@@ -77,11 +77,13 @@ def _preview_straight(p):
     ns = p["newel_size"]
     hp = ns / 2.0
     y0 = 0.0
-    y1 = num_treads * going + riser_t / 2       # flush with riser back face
-    y1_nf = num_treads * going                  # non-flushed (at last riser)
+    y1 = num_treads * going + riser_t / 2       # at riser centre line
+    y1_nf = num_treads * going                  # at riser front (flight) face
+    y1_rr = num_treads * going + riser_t        # at riser rear (threshold) face
     z0 = rise + nzs
     z1 = (num_treads + 1) * rise + nzs + riser_t * rise / (2 * going)
     z1_nf = (num_treads + 1) * rise + nzs
+    z1_rr = z1_nf + riser_t * rise / going      # pitch line at riser rear face
 
     hr_kw = {"hr_width": p["handrail_width"], "hr_height": p["handrail_height"],
              "hr_rise": p["handrail_rise"]}
@@ -161,7 +163,7 @@ def _preview_straight(p):
             _slope = (z1 - z0) / (y1 - y0) if abs(y1 - y0) > 1e-9 else 0
             y0_w = y0 - WALL_STRINGER_EXTENSION
             z0_w = z0 - WALL_STRINGER_EXTENSION * _slope
-            meshes.append(_stringer_flight_y_notched(x_pos, y0_w, z0_w, y1, z1, ftf, threshold_back, tread_t,
+            meshes.append(_stringer_flight_y_notched(x_pos, y0_w, z0_w, y1_rr, z1_rr, ftf, threshold_back, tread_t,
                                                      name=f"{side} Stringer F1", clip_z_min=0))
 
     return meshes
@@ -1661,9 +1663,8 @@ def _preview_inverted_y(p):
         f2_y1_t, f2_z1_t = _clip_y(f2_y0, f2_z0, f2_y1, f2_z1, top_face_y)
         f2_y0_s, f2_z0_s = _clip_y(f2_y0, f2_z0, f2_y1, f2_z1, bot_face_y)
 
-        z_fl = riser_t * rise / (2 * going)
-        f2_y1_fl = f2_y1 + riser_t / 2
-        f2_z1_fl = f2_z1 + z_fl
+        f2_y1_fl = f2_y1 + riser_t
+        f2_z1_fl = f2_z1 + riser_t * rise / going
 
         # Left edge (x=0): left_condition zone
         if render_left:
