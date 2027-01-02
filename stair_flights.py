@@ -78,10 +78,12 @@ def _preview_straight(p):
     hp = ns / 2.0
     y0 = 0.0
     y1 = num_treads * going + riser_t / 2       # at riser centre line
-    y1_nf = num_treads * going                  # at riser inside (front) face
+    y1_nf = num_treads * going                  # at riser front (flight) face
+    y1_rr = num_treads * going + riser_t        # at riser rear (threshold) face
     z0 = rise + nzs
     z1 = (num_treads + 1) * rise + nzs + riser_t * rise / (2 * going)
     z1_nf = (num_treads + 1) * rise + nzs
+    z1_rr = z1_nf + riser_t * rise / going      # pitch line at riser rear face
 
     hr_kw = {"hr_width": p["handrail_width"], "hr_height": p["handrail_height"],
              "hr_rise": p["handrail_rise"]}
@@ -161,7 +163,7 @@ def _preview_straight(p):
             _slope = (z1 - z0) / (y1 - y0) if abs(y1 - y0) > 1e-9 else 0
             y0_w = y0 - WALL_STRINGER_EXTENSION
             z0_w = z0 - WALL_STRINGER_EXTENSION * _slope
-            meshes.append(_stringer_flight_y_notched(x_pos, y0_w, z0_w, y1_nf, z1_nf, ftf, threshold_back, tread_t,
+            meshes.append(_stringer_flight_y_notched(x_pos, y0_w, z0_w, y1_rr, z1_rr, ftf, threshold_back, tread_t,
                                                      name=f"{side} Stringer F1", clip_z_min=0))
 
     return meshes
@@ -502,11 +504,11 @@ def _preview_single_winder(p):
                 meshes.extend(_spindles_landing_y(outer_x, f1_y1 + hp, landing_y + width - hp, landing_z_base, **sp_kw))
                 meshes.extend(_spindles_landing_x(landing_y + width, outer_x + hp, f2_x0 - hp, landing_z_base, **sp_kw))
 
-        # Flight 2 stringers (notched for threshold, flush with riser inside face)
+        # Flight 2 stringers (notched for threshold, flush with riser back)
         if flight2_treads > 0:
             z_fl = riser_t * rise / (2 * going)
-            f2_x1_fl = f2_x1 + (riser_t / 2 if turn_dir == "left" else -riser_t / 2)
-            f2_z1_fl = f2_z1 - z_fl
+            f2_x1_fl = f2_x1 + (-riser_t / 2 if turn_dir == "left" else riser_t / 2)
+            f2_z1_fl = f2_z1 + z_fl
             if turn_dir == "left":
                 top_face_x = top_post_x + hp
                 c_face_x = corner_x - c_hp
@@ -625,8 +627,8 @@ def _preview_single_winder(p):
         f2_z0 = flight2_start_riser * rise + nzs
         f2_z1 = (flight2_start_riser + flight2_treads) * rise + nzs
         z_fl = riser_t * rise / (2 * going)
-        f2_x1_fl = f2_x1 + (riser_t / 2 if turn_dir == "left" else -riser_t / 2)
-        f2_z1_fl = f2_z1 - z_fl
+        f2_x1_fl = f2_x1 + (-riser_t / 2 if turn_dir == "left" else riser_t / 2)
+        f2_z1_fl = f2_z1 + z_fl
 
         # Winder outer stringer geometry (needed by both outer paths)
         outer_corner_y = landing_y + width
@@ -1134,10 +1136,10 @@ def _preview_y_shaped(p):
 
     # ── Upper flight stringers and balustrade ─────────────────────────────
     if flight2_treads > 0:
-        f2L_x1_fl = f2L_x1 + riser_t / 2
-        f2L_z1_fl = f2_z1 - z_fl
-        f2R_x1_fl = f2R_x1 - riser_t / 2
-        f2R_z1_fl = f2_z1 - z_fl
+        f2L_x1_fl = f2L_x1 - riser_t / 2
+        f2L_z1_fl = f2_z1 + z_fl
+        f2R_x1_fl = f2R_x1 + riser_t / 2
+        f2R_z1_fl = f2_z1 + z_fl
 
         # Newel face positions — inner corner newels are at x=0 and x=width,
         # outer corner newels are also at x=0 and x=width (on outer_corner_y).
@@ -1661,8 +1663,8 @@ def _preview_inverted_y(p):
         f2_y1_t, f2_z1_t = _clip_y(f2_y0, f2_z0, f2_y1, f2_z1, top_face_y)
         f2_y0_s, f2_z0_s = _clip_y(f2_y0, f2_z0, f2_y1, f2_z1, bot_face_y)
 
-        f2_y1_fl = f2_y1
-        f2_z1_fl = f2_z1
+        f2_y1_fl = f2_y1 + riser_t
+        f2_z1_fl = f2_z1 + riser_t * rise / going
 
         # Left edge (x=0): left_condition zone
         if render_left:
@@ -2562,10 +2564,10 @@ def _preview_double_winder(p):
                 meshes.append(_baserail_landing_y(f3_outer_x, corner2_y + width - hp, f3_y_first_unclipped + hp, landing2_z, **br_kw))
                 meshes.extend(_spindles_landing_y(f3_outer_x, corner2_y + width - hp, f3_y_first_unclipped + hp, landing2_z, **sp_kw))
 
-            # === Flight 3 stringers (notched for threshold, flush with riser inside face) ===
+            # === Flight 3 stringers (notched for threshold, flush with riser back) ===
             z_fl = riser_t * rise / (2 * going)
-            f3_y_last_fl = f3_y_last + riser_t / 2
-            f3_z_last_fl = f3_z_last - z_fl
+            f3_y_last_fl = f3_y_last - riser_t / 2
+            f3_z_last_fl = f3_z_last + z_fl
             top_face_y = top_post_y + hp
             dy3h = f3_y_last - f3_y_first
             if render_inner:
@@ -2837,8 +2839,8 @@ def _preview_double_winder(p):
         f3_z_first = flight3_riser_start * rise + nzs
         f3_z_last = (flight3_riser_start + flight3_treads) * rise + nzs
         z_fl = riser_t * rise / (2 * going)
-        f3_y_last_fl = f3_y_last + riser_t / 2
-        f3_z_last_fl = f3_z_last - z_fl
+        f3_y_last_fl = f3_y_last - riser_t / 2
+        f3_z_last_fl = f3_z_last + z_fl
         top_face_y = top_post_y + hp
         dy3h = f3_y_last - f3_y_first
 

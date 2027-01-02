@@ -577,7 +577,7 @@ def _stringer_flight_y_notched(x_pos, y_start, z_start, y_end, z_end, ftf, y_bac
                                name="Stringer", ifc_type="stringer", clip_z_min=None):
     """Pitched stringer along Y with a notch at the top for landing threshold.
 
-    The stringer bottom continues at pitch to y_end (riser inside face), then
+    The stringer bottom continues at pitch to y_end (riser rear face), then
     a vertical cut rises to ftf - tread_t (threshold underside).  The overrun
     extends to y_back; its top follows the pitch line up to an apex at
     y_back (above ftf).
@@ -594,7 +594,7 @@ def _stringer_flight_y_notched(x_pos, y_start, z_start, y_end, z_end, ftf, y_bac
     z_back_top = z_end + off + slope * (y_back - y_end)
     profile = [
         [y_start, z_start - drop],      # 0  bottom at start
-        [y_end,   z_end - drop],         # 1  bottom at riser inside face
+        [y_end,   z_end - drop],         # 1  bottom at riser rear face
         [y_end,   overrun_bot],          # 2  vertical cut to threshold underside
         [y_back,  overrun_bot],          # 3  horizontal to threshold back
     ]

@@ -879,9 +879,9 @@ _json.dumps(_crv(_json.loads(_wz_params)))
                 flightDist.f1 = Math.floor(st / 2);
                 flightDist.f2 = st - flightDist.f1;
                 flightDist.f3 = 0;
-            } else if (type === 'y_shaped') {
-                flightDist.f1 = 7;
-                flightDist.f2 = 6;
+            } else if (isYType(type)) {
+                flightDist.f1 = Math.floor(st / 2);
+                flightDist.f2 = st - flightDist.f1;
                 flightDist.f3 = 0;
             } else {
                 flightDist.f1 = st;
@@ -909,7 +909,7 @@ _json.dumps(_crv(_json.loads(_wz_params)))
 
         // Fewest real treads each flight may have (a landing is not a tread).
         function flightMinimums(type) {
-            if (type === 'y_shaped') return { f1: 1, f2: 1, f3: 0 };
+            if (isYType(type)) return { f1: 1, f2: 1, f3: 0 };
             if (type === 'double_winder') {
                 // U-shape: the middle flight keeps at least one tread so the two
                 // corner newels don't clash, and the top flight keeps one when it
@@ -942,7 +942,7 @@ _json.dumps(_crv(_json.loads(_wz_params)))
             const type = document.getElementById('staircase_type').value;
             const section = document.getElementById('flight-dist-section');
             const heading = document.getElementById('flight-dist-heading');
-            if (type === 'straight') {
+            if (type === 'straight' || isYType(type)) {
                 section.style.display = 'none';
                 heading.style.display = 'none';
                 return;
@@ -970,6 +970,7 @@ _json.dumps(_crv(_json.loads(_wz_params)))
 
         // ─── PARAMETER GATHERING ───
         function getParams() {
+            var yType = isYType(document.getElementById('staircase_type').value);
             return {
                 floor_to_floor: parseFloat(document.getElementById('floor_to_floor').value),
                 stair_width: parseFloat(document.getElementById('stair_width').value),
@@ -989,11 +990,11 @@ _json.dumps(_crv(_json.loads(_wz_params)))
                 newel_to_newel: computeNewelToNewel(),
                 winder_x: parseFloat(document.getElementById('winder_x').value),
                 winder_y: parseFloat(document.getElementById('winder_y').value),
-                flight1_steps: flightDist.f1,
+                flight1_steps: yType ? -1 : flightDist.f1,
                 // Half-landing has no middle flight; the upper flight (UI F2) maps
-                // to the geometry's flight 3.
-                flight2_steps: isHalfLanding() ? 0 : flightDist.f2,
-                flight3_steps: isHalfLanding() ? flightDist.f2 : flightDist.f3,
+                // to the geometry's flight 3. Y-types auto-split in the engine.
+                flight2_steps: yType ? -1 : (isHalfLanding() ? 0 : flightDist.f2),
+                flight3_steps: yType ? -1 : (isHalfLanding() ? flightDist.f2 : flightDist.f3),
                 handrail_width: parseFloat(document.getElementById('handrail_width').value),
                 handrail_height: parseFloat(document.getElementById('handrail_height').value),
                 handrail_rise: parseFloat(document.getElementById('handrail_rise').value),
@@ -1219,7 +1220,7 @@ _json.dumps(_crv(_json.loads(_wz_params)))
             // has no corners to configure (both are flat, driven automatically).
             winderOpts.classList.toggle('visible', type === 'single_winder' || type === 'double_winder');
             turn2Opts.classList.toggle('visible', type === 'double_winder');
-            mirrorRow.style.display = (type === 'straight' || type === 'y_shaped') ? 'none' : 'block';
+            mirrorRow.style.display = (type === 'straight' || isYType(type)) ? 'none' : 'block';
 
             // Half-landing set-out (landing width oversize) is its own stair type
             document.getElementById('half-landing-options').style.display = hl ? 'block' : 'none';
@@ -1228,10 +1229,21 @@ _json.dumps(_crv(_json.loads(_wz_params)))
             // Update turn labels and reset flight distribution
             updateToggleState();
             redistributeFlights();
+            updateYTypeButtons();
         }
 
         function isHalfLanding() {
             return document.getElementById('staircase_type').value === 'half_landing';
+        }
+        function isYType(type) {
+            return type === 'y_shaped' || type === 'inverted_y';
+        }
+        function updateYTypeButtons() {
+            var t = document.getElementById('staircase_type').value;
+            var btns = document.querySelectorAll('.ytype-btn');
+            for (var i = 0; i < btns.length; i++) {
+                btns[i].classList.toggle('active', btns[i].dataset.type === t);
+            }
         }
         // Newel-to-newel (centre-to-centre) is derived, not entered directly:
         // the natural minimum (a 50mm clear gap between newel faces) plus
@@ -2400,6 +2412,8 @@ from stair_preview import generate_preview_geometry
     'toggleDrawer': {ev:'click', fn:function(e){ toggleDrawer(); }},
     'toggleAO': {ev:'click', fn:function(e){ toggleAO(); }},
     'mirrorToggle': {ev:'click', fn:function(e){ this.classList.toggle('active'); mirrorSides(); window._noSlideOnce = true; updatePreview(); }},
+    'toggleMoreTypes': {ev:'click', fn:function(e){ var row = document.getElementById('more-types-row'); var show = (row.style.display === 'none' || row.style.display === ''); row.style.display = show ? 'block' : 'none'; this.classList.toggle('active', show); this.innerHTML = show ? 'More stair types &#9652;' : 'More stair types &#9662;'; }},
+    'selectYType': {ev:'click', fn:function(e){ var sel = document.getElementById('staircase_type'); sel.value = this.dataset.type; onTypeChange(); updatePreview(); }},
     'shareToX': {ev:'click', fn:function(e){ shareToX(); }},
     'shareToLinkedIn': {ev:'click', fn:function(e){ shareToLinkedIn(); }},
     'shareToFacebook': {ev:'click', fn:function(e){ shareToFacebook(); }},
